@@ -104,6 +104,7 @@ class NotificationsService {
   Future<void>? _pendingRemoteSync;
   Future<void>? _inFlightRefresh;
   bool _refreshNeedsRerun = false;
+  bool _isFetchingRefreshData = false;
   DateTime? _pendingReferenceDate;
 
   StreamSubscription<List<Map<String, dynamic>>>? _sessionsSub;
@@ -141,10 +142,10 @@ class NotificationsService {
       _started = true;
       _streamUserId = uid;
       _sessionsSub = SupabaseService.studySessionsStream().listen((_) {
-        refresh();
+        if (!_isFetchingRefreshData) refresh();
       });
       _calendarSub = SupabaseService.calendarEventsStream().listen((_) {
-        refresh();
+        if (!_isFetchingRefreshData) refresh();
       });
       SupabaseService.weeklyGoalMinutesNotifier.addListener(_onGoalChanged);
       SupabaseService.dailyGoalMinutesNotifier.addListener(_onGoalChanged);
@@ -445,10 +446,10 @@ class NotificationsService {
       _started = true;
       _streamUserId = uidAtStart;
       _sessionsSub = SupabaseService.studySessionsStream().listen((_) {
-        refresh();
+        if (!_isFetchingRefreshData) refresh();
       });
       _calendarSub = SupabaseService.calendarEventsStream().listen((_) {
-        refresh();
+        if (!_isFetchingRefreshData) refresh();
       });
       SupabaseService.weeklyGoalMinutesNotifier.addListener(_onGoalChanged);
       SupabaseService.dailyGoalMinutesNotifier.addListener(_onGoalChanged);
@@ -458,14 +459,20 @@ class NotificationsService {
     await ShopService.instance.init();
     final now = referenceDate ?? DateTime.now();
 
-    final results = await Future.wait<dynamic>([
-      SupabaseService.getCalendarEvents(),
-      SupabaseService.getStudySessions(limit: 200),
-      SupabaseService.getFlashcardDecks(),
-      SupabaseService.getNotebooks(),
-      SavedExamsRepository.loadAll(),
-      RoadmapsRepository.loadAll(),
-    ]);
+    _isFetchingRefreshData = true;
+    late final List<dynamic> results;
+    try {
+      results = await Future.wait<dynamic>([
+        SupabaseService.getCalendarEvents(notifyStream: false),
+        SupabaseService.getStudySessions(limit: 200),
+        SupabaseService.getFlashcardDecks(),
+        SupabaseService.getNotebooks(),
+        SavedExamsRepository.loadAll(),
+        RoadmapsRepository.loadAll(),
+      ]);
+    } finally {
+      _isFetchingRefreshData = false;
+    }
 
     if (SupabaseService.currentEffectiveUserId != uidAtStart) {
       _refreshNeedsRerun = true;

@@ -1681,6 +1681,7 @@ class SupabaseService {
   static Future<List<Map<String, dynamic>>> getCalendarEvents({
     DateTime? startDate,
     DateTime? endDate,
+    bool notifyStream = true,
   }) async {
     if (currentUser == null) {
       return _sortedCalendarSnapshot();
@@ -1718,7 +1719,9 @@ class SupabaseService {
             _inMemoryCalendarEvents.add(opt);
           }
         }
-        _emitCalendarEvents();
+        if (notifyStream) {
+          _emitCalendarEvents();
+        }
       }
       return list;
     } catch (e) {
@@ -1751,7 +1754,7 @@ class SupabaseService {
       emitForUser();
 
       // Carrega snapshot imediato via REST mesmo se o Realtime atrasar ou oscilar
-      getCalendarEvents().then((_) => emitForUser());
+      getCalendarEvents(notifyStream: false).then((_) => emitForUser());
 
       final localSub = _calendarStreamController.stream.listen((_) {
         emitForUser();

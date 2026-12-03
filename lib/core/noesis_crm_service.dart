@@ -300,12 +300,18 @@ class NoesisCrmService {
     unawaited(touchUserAppIfAuthenticated());
 
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    var heartbeatTick = 0;
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      heartbeatTick++;
       unawaited(sendPresencePing());
-      unawaited(fetchRemoteConfig());
-      if (SupabaseService.currentUser != null) {
-        unawaited(fetchNotices());
-        unawaited(ShopService.instance.syncFromCloud());
+      // Realtime já atualiza config, avisos e ledger em tempo real;
+      // fazemos fallback completo apenas a cada 5 minutos (10 ticks de 30s).
+      if (heartbeatTick % 10 == 0) {
+        unawaited(fetchRemoteConfig());
+        if (SupabaseService.currentUser != null) {
+          unawaited(fetchNotices());
+          unawaited(ShopService.instance.syncFromCloud());
+        }
       }
     });
   }
