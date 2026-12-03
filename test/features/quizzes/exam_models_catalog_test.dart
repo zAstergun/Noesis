@@ -644,6 +644,10 @@ void main() {
   test('ExamModelsCatalog localizes localizedBadge, DELE topic, and loadBlueprint across en, de, jp, and ar', () async {
     addTearDown(() => NoesisLocaleService.setLanguage('br'));
 
+    // Fetch ENEM before switching locale to verify cached model instances
+    // (such as QuizScreen._selectedExamModel) still localize blueprints & directives.
+    final enem = ExamModelsCatalog.models.firstWhere((m) => m.id == 'enem');
+
     for (final code in ['en', 'de', 'jp', 'ar']) {
       await NoesisLocaleService.setLanguage(code);
 
@@ -659,11 +663,22 @@ void main() {
       final dele = ExamModelsCatalog.models.firstWhere((m) => m.id == 'dele');
       expect(dele.localizedTopic, isNot(contains(' e EIE')));
 
-      final enem = ExamModelsCatalog.models.firstWhere((m) => m.id == 'enem');
       final blueprint = await ExamModelsCatalog.loadBlueprint(enem);
       expect(blueprint, isNotNull);
       expect(blueprint, contains(enem.localizedBadge));
+      expect(blueprint, contains(enem.localizedSubject));
+      expect(blueprint, contains(enem.sections.first.localizedName));
       expect(blueprint, isNot(contains('90 Q / Dia · TRI')));
+      expect(blueprint, isNot(contains('Linguagens, Códigos e suas Tecnologias')));
+      expect(blueprint, isNot(contains('Matemática e suas Tecnologias')));
+
+      final directive = enem.formatBatchSectionDirective(
+        totalTarget: 4,
+        startNumber: 1,
+        batchCount: 4,
+      );
+      expect(directive, isNot(contains('Linguagens, Códigos e suas Tecnologias')));
+      expect(directive, isNot(contains('Matemática e suas Tecnologias')));
     }
   });
 }

@@ -104,7 +104,7 @@ class ExamModelTemplate {
   List<String> resolveSectionPerQuestion(int totalTarget) {
     if (totalTarget <= 0) return const [];
     if (sections.isEmpty) {
-      return List<String>.filled(totalTarget, subject);
+      return List<String>.filled(totalTarget, localizedSubject);
     }
 
     final sumWeight = sections.fold<double>(0, (acc, s) => acc + s.weight);
@@ -130,7 +130,7 @@ class ExamModelTemplate {
     final result = <String>[];
     for (int i = 0; i < sections.length; i++) {
       for (int c = 0; c < counts[i]; c++) {
-        result.add(sections[i].name);
+        result.add(sections[i].localizedName);
       }
     }
     return result;
@@ -143,7 +143,7 @@ class ExamModelTemplate {
     required int batchCount,
   }) {
     final fullPlan = resolveSectionPerQuestion(totalTarget);
-    if (fullPlan.isEmpty) return List<String>.filled(batchCount, subject);
+    if (fullPlan.isEmpty) return List<String>.filled(batchCount, localizedSubject);
 
     return List<String>.generate(batchCount, (offset) {
       final idx = (startNumber - 1 + offset).clamp(0, fullPlan.length - 1);
@@ -1107,9 +1107,9 @@ class ExamModelsCatalog {
       }
 
       final sectionsBlock = model.sections.isEmpty
-          ? '- ${model.subject} (100%)'
+          ? '- ${model.localizedSubject} (100%)'
           : model.sections
-              .map((s) => '- **${s.name}** (${s.weight.toStringAsFixed(s.weight % 1 == 0 ? 0 : 1)}%)')
+              .map((s) => '- **${s.localizedName}** (${s.weight.toStringAsFixed(s.weight % 1 == 0 ? 0 : 1)}%)')
               .join('\n');
 
       final localized = NoesisL10n.tr(

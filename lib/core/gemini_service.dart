@@ -3655,6 +3655,9 @@ class GeminiService {
         ? NoesisL10n.tr('Dominar {subject}', {'subject': subject})
         : goal.trim();
     final cleanSubject = subject.trim().isEmpty ? NoesisL10n.tr('Geral') : subject.trim();
+    final resolvedLevel = level.trim().isEmpty
+        ? NoesisL10n.tr(NoesisL10n.defaultRoadmapLevel)
+        : NoesisL10n.tr(level.trim());
     final safeWeeks = estimatedWeeks.clamp(1, 52);
     final safeHours = hoursPerWeek.clamp(1, 80);
     final key = apiKey?.trim() ?? '';
@@ -3664,7 +3667,7 @@ class GeminiService {
       return _buildAutonomousRoadmap(
         goal: cleanGoal,
         subject: cleanSubject,
-        level: level,
+        level: resolvedLevel,
         estimatedWeeks: safeWeeks,
         hoursPerWeek: safeHours,
       );
@@ -3722,7 +3725,7 @@ class GeminiService {
         'aiLang': aiLang,
         'goal': cleanGoal,
         'subject': cleanSubject,
-        'level': level,
+        'level': resolvedLevel,
         'weeks': safeWeeks,
         'hours': safeHours,
         'extra': extraSection,
@@ -3790,7 +3793,7 @@ class GeminiService {
               title: (first['title'] ?? cleanGoal).toString().trim(),
               goal: cleanGoal,
               subject: cleanSubject,
-              level: level,
+              level: resolvedLevel,
               estimatedWeeks: safeWeeks,
               steps: steps,
               createdAt: now,
@@ -3806,7 +3809,7 @@ class GeminiService {
     return _buildAutonomousRoadmap(
       goal: cleanGoal,
       subject: cleanSubject,
-      level: level,
+      level: resolvedLevel,
       estimatedWeeks: safeWeeks,
       hoursPerWeek: safeHours,
     );

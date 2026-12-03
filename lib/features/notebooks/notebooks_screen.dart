@@ -2652,28 +2652,41 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
     );
   }
 
+  static final RegExp _bidiMarksRegex = RegExp(
+    r'[\u200E\u200F\u202A-\u202E\u2066-\u2069]',
+  );
+
+  String _normalizeDateSearch(String value) =>
+      value.replaceAll(_bidiMarksRegex, '').toLowerCase();
+
   String _monthNamePt(int month) {
     if (month < 1 || month > 12) return '';
     try {
-      return DateFormat.MMMM(NoesisLocaleService.intlLocale)
-          .format(DateTime(2024, month, 1))
-          .toLowerCase();
+      return _normalizeDateSearch(
+        DateFormat.MMMM(NoesisLocaleService.intlLocale)
+            .format(DateTime(2024, month, 1)),
+      );
     } catch (_) {
       return '';
     }
   }
 
   bool _matchesNoteDate(DateTime dt, String query) {
-    if (DateFormat('dd/MM').format(dt).contains(query) ||
-        DateFormat('dd/MM/yyyy').format(dt).contains(query) ||
-        _monthNamePt(dt.month).contains(query)) {
+    final normQuery = _normalizeDateSearch(query);
+    if (normQuery.isEmpty) return false;
+    if (DateFormat('dd/MM').format(dt).contains(normQuery) ||
+        DateFormat('dd/MM/yyyy').format(dt).contains(normQuery) ||
+        _monthNamePt(dt.month).contains(normQuery)) {
       return true;
     }
     try {
       final intlLoc = NoesisLocaleService.intlLocale;
-      return DateFormat.Md(intlLoc).format(dt).toLowerCase().contains(query) ||
-          DateFormat.yMd(intlLoc).format(dt).toLowerCase().contains(query) ||
-          DateFormat.MMMd(intlLoc).format(dt).toLowerCase().contains(query);
+      return _normalizeDateSearch(DateFormat.Md(intlLoc).format(dt))
+              .contains(normQuery) ||
+          _normalizeDateSearch(DateFormat.yMd(intlLoc).format(dt))
+              .contains(normQuery) ||
+          _normalizeDateSearch(DateFormat.MMMd(intlLoc).format(dt))
+              .contains(normQuery);
     } catch (_) {
       return false;
     }

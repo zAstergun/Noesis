@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,11 +18,74 @@ import 'package:noesis/widgets/desktop_top_bar.dart';
 import '../../harness/test_app_harness.dart';
 import '../helpers/localization_test_helpers.dart';
 
+bool _googleFontsWarmed = false;
+
+Future<void> _warmGoogleFonts(WidgetTester tester) async {
+  if (_googleFontsWarmed) return;
+  final prevOnError = FlutterError.onError;
+  await LocalizationTestHelpers.pumpScreen(
+    tester,
+    Column(
+      children: [
+        for (final w in const [
+          FontWeight.w400,
+          FontWeight.w500,
+          FontWeight.w600,
+          FontWeight.w700,
+          FontWeight.w800,
+          FontWeight.w900,
+        ]) ...[
+          Text('Warm', style: GoogleFonts.manrope(fontWeight: w)),
+          Text('Warm', style: GoogleFonts.jetBrainsMono(fontWeight: w)),
+          Text('Warm', style: GoogleFonts.spaceGrotesk(fontWeight: w)),
+        ],
+      ],
+    ),
+  );
+  await GoogleFonts.pendingFonts();
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+  FlutterError.onError = prevOnError;
+  _googleFontsWarmed = true;
+}
+
+List<String> _findUnconditionalLtrOverrides(
+  String normalizedPath,
+  String content,
+) {
+  final allowedPattern = RegExp(
+    r'(\?\?\s*TextDirection\.ltr|\?[^;\n]*:\s*TextDirection\.ltr)',
+  );
+  final lines = content.split('\n');
+  final violations = <String>[];
+
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i];
+    if (!line.contains('TextDirection.ltr')) continue;
+    if (allowedPattern.hasMatch(line)) continue;
+
+    if (normalizedPath.endsWith('/flashcards_screen.dart') &&
+        line.trim() == 'textDirection: TextDirection.ltr,') {
+      final startIdx = math.max(0, i - 15);
+      final window = lines.sublist(startIdx, i + 1).join('\n');
+      final lastPainterIdx = window.lastIndexOf('TextPainter(');
+      final lastDirectionalityIdx = window.lastIndexOf('Directionality(');
+      if (lastPainterIdx >= 0 && lastPainterIdx > lastDirectionalityIdx) {
+        continue;
+      }
+    }
+
+    violations.add('$normalizedPath:L${i + 1}: ${line.trim()}');
+  }
+  return violations;
+}
+
 Future<List<String>> _runUnmasked(
   WidgetTester tester,
   Size screenSize,
   Future<void> Function() body,
 ) async {
+  await _warmGoogleFonts(tester);
   final previousOnError = FlutterError.onError;
   final capturedErrors = <FlutterErrorDetails>[];
   tester.view.physicalSize = screenSize;
@@ -114,14 +178,11 @@ void main() {
         const size = Size(360, 780);
 
         await LocalizationTestHelpers.resetState(initialCode: 'en');
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        await _pumpWrapped(tester, const RootScreen(), screenSize: size);
+        await LocalizationTestHelpers.pumpScreen(
+          tester,
+          const RootScreen(),
+          screenSize: size,
+        );
         await TestAppHarness.drainAsync(tester);
         final enMenuDx = tester
             .getCenter(find.byKey(const Key('mobile_menu_button')))
@@ -159,14 +220,7 @@ void main() {
       'F15-T3: LandingScreen floating pill header mirrors landing_language_button, landing_theme_button, and landing_nav_login_button order in Arabic RTL and renders 360x780 without overflow',
       (tester) async {
         await LocalizationTestHelpers.resetState(initialCode: 'ar');
-        tester.view.physicalSize = const Size(1280, 800);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        await _pumpWrapped(
+        await LocalizationTestHelpers.pumpScreen(
           tester,
           LandingScreen(onOpenLogin: () {}),
           screenSize: const Size(1280, 800),
@@ -202,14 +256,7 @@ void main() {
       (tester) async {
         await LocalizationTestHelpers.resetState(initialCode: 'ar');
         const size = Size(1280, 800);
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        await _pumpWrapped(
+        await LocalizationTestHelpers.pumpScreen(
           tester,
           Scaffold(
             appBar: PreferredSize(
@@ -300,6 +347,21 @@ void main() {
     test(
       'F15-T6: Static RTL hygiene scan across lib/features, lib/widgets, and lib/main.dart ensures zero unconditional TextDirection.ltr overrides',
       () {
+        expect(
+          _findUnconditionalLtrOverrides(
+            'lib/widgets/hypothetical.dart',
+            'return Directionality(textDirection: TextDirection.ltr, child: child);',
+          ),
+          hasLength(1),
+        );
+        expect(
+          _findUnconditionalLtrOverrides(
+            'lib/features/flashcards/flashcards_screen.dart',
+            'return Directionality(textDirection: TextDirection.ltr, child: child);',
+          ),
+          hasLength(1),
+        );
+
         final rootPath = LocalizationTestHelpers.projectRoot().path;
         final files = <File>[
           File('$rootPath${Platform.pathSeparator}lib${Platform.pathSeparator}main.dart'),
@@ -307,25 +369,12 @@ void main() {
           ...LocalizationTestHelpers.listDartFilesUnder('lib/widgets'),
         ];
 
-        final allowedPattern = RegExp(
-          r'(\?\?\s*TextDirection\.ltr|:\s*TextDirection\.ltr)',
-        );
         final violations = <String>[];
-
         for (final file in files) {
           final normalized = file.path.replaceAll('\\', '/');
-          final lines = file.readAsStringSync().split('\n');
-          for (var i = 0; i < lines.length; i++) {
-            final line = lines[i];
-            if (!line.contains('TextDirection.ltr')) continue;
-            // Allow intentional conditional fallbacks and offscreen prewarm TextPainter
-            if (allowedPattern.hasMatch(line) ||
-                (normalized.endsWith('/flashcards_screen.dart') &&
-                    line.contains('TextPainter'))) {
-              continue;
-            }
-            violations.add('$normalized:L${i + 1}: ${line.trim()}');
-          }
+          violations.addAll(
+            _findUnconditionalLtrOverrides(normalized, file.readAsStringSync()),
+          );
         }
 
         expect(
@@ -379,7 +428,7 @@ void main() {
     );
 
     test(
-      'F16-T2: All 13 non-Portuguese/non-Spanish translation maps have zero Portuguese leakage (0/3515), and Spanish (es) matches only the 4 documented shared cognates',
+      'F16-T2: All 13 non-Portuguese/non-Spanish translation maps have zero Portuguese leakage (0/3515), and Spanish (es) matches only the 5 documented shared cognates',
       () {
         final maps = LocalizationTestHelpers.parseTranslationMaps();
         const documentedEsCognates = <String>[
@@ -388,6 +437,10 @@ void main() {
           'Mundo Árabe',
           'Saldo insuficiente',
           'IA, temas e idioma',
+        ];
+        final esCognatePatterns = <RegExp>[
+          for (final c in documentedEsCognates)
+            RegExp(RegExp.escape(c), caseSensitive: false),
         ];
 
         for (final code in LocalizationTestHelpers.all15LanguageCodes) {
@@ -399,11 +452,14 @@ void main() {
             if (!LocalizationTestHelpers.containsPortugueseLeakage(entry.value)) {
               continue;
             }
-            if (code == 'es' &&
-                documentedEsCognates.any(
-                  (c) => entry.value.toLowerCase().contains(c.toLowerCase()),
-                )) {
-              continue;
+            if (code == 'es') {
+              var remainder = entry.value;
+              for (final pattern in esCognatePatterns) {
+                remainder = remainder.replaceAll(pattern, ' ');
+              }
+              if (!LocalizationTestHelpers.containsPortugueseLeakage(remainder)) {
+                continue;
+              }
             }
             leaks.add('${entry.key} => ${entry.value}');
           }

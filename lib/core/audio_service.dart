@@ -205,7 +205,7 @@ class AudioService {
     if (RegExp(r'[\uAC00-\uD7AF\u1100-\u11FF]').hasMatch(text)) return 'ko-KR';
     if (RegExp(r'[\u4E00-\u9FFF]').hasMatch(text)) return 'zh-CN';
     if (RegExp(r'[ăâđêôơưĂÂĐÊÔƠƯ]|[àảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]', caseSensitive: false).hasMatch(text) &&
-        RegExp(r'[đơưăạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]', caseSensitive: false).hasMatch(text)) {
+        RegExp(r'[đơưăạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹẽĩũ]', caseSensitive: false).hasMatch(text)) {
       return 'vi-VN';
     }
 
@@ -218,9 +218,9 @@ class AudioService {
     final deAccentMatches = RegExp(r'[äöüß]').allMatches(lower).length;
     final itAccentMatches = RegExp(r'[ìò]').allMatches(lower).length;
 
-    // 2. Extração de palavras e tokens limpos
+    // 2. Extração de palavras e tokens limpos (Unicode-aware)
     final words = lower
-        .split(RegExp(r'[^a-z0-9áéíóúâêôãõàçñäöüßèîûùëïüìò]+'))
+        .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
         .where((w) => w.isNotEmpty)
         .toList();
     if (words.isEmpty) return NoesisLocaleService.bcp47;
@@ -233,11 +233,18 @@ class AudioService {
     int itScore = itAccentMatches * 4;
     int nlScore = 0;
     int idScore = 0;
+    int viScore = 0;
 
     if (RegExp(r"\b[\p{L}]+(?:ción|dad|tad)\b", unicode: true).hasMatch(lower)) {
       esScore += 3;
     }
-    if (RegExp(r"\b(?:l'|dell'|nell'|un'|c'è)\b").hasMatch(lower)) {
+    if (RegExp(
+      r"(?<![\p{L}\p{N}_])(?:(?:l'|dell'|nell'|un')(?=\p{L})|c['’]è(?![\p{L}\p{N}_]))",
+      unicode: true,
+    ).hasMatch(lower)) {
+      itScore += 4;
+    }
+    if (RegExp(r"(?<![\p{L}\p{N}_])è(?![\p{L}\p{N}_])", unicode: true).hasMatch(lower)) {
       itScore += 3;
     }
     if (RegExp(r"\b[\p{L}]+(?:zione|zioni|mento)\b", unicode: true).hasMatch(lower)) {
@@ -320,6 +327,14 @@ class AudioService {
       'enkripsi', 'kunci', 'sistem', 'indonesia'
     };
 
+    // Vocabulário comum em vietnamita (sem colisões com FR/PT/ES/EN/DE/IT/NL/ID)
+    const viVocab = {
+      'tôi', 'tên', 'chào', 'xin', 'sinh', 'viên', 'không', 'chúng', 'các',
+      'này', 'ngày', 'tháng', 'làm', 'nhà', 'nhiều', 'giáo', 'vào', 'nào',
+      'anh', 'cô', 'ông', 'bà', 'khi', 'nên', 'vì', 'tính', 'bài', 'hình',
+      'trình', 'tiền', 'người'
+    };
+
     for (final word in words) {
       if (enVocab.contains(word)) enScore += 2;
       if (ptVocab.contains(word)) ptScore += 2;
@@ -329,9 +344,11 @@ class AudioService {
       if (itVocab.contains(word)) itScore += 3;
       if (nlVocab.contains(word)) nlScore += 3;
       if (idVocab.contains(word)) idScore += 3;
+      if (viVocab.contains(word)) viScore += 4;
     }
 
     final scores = <String, int>{
+      'vi-VN': viScore,
       'es-ES': esScore,
       'fr-FR': frScore,
       'de-DE': deScore,

@@ -163,6 +163,28 @@ void main() {
       expect(NoesisL10n.tr('Protegido', null, 'jp'), equals('保護済み'));
       expect(NoesisL10n.tr('Acertou! (+3 Insights) ', null, 'ar'), isNot(contains('Acertou')));
       expect(NoesisL10n.tr('Médio', null, 'de'), equals('Mittel'));
+
+      // Residual regression checks from M_FIX_1 Iteration 2
+      expect(
+        NoesisL10n.translations['nl']!['{count} checkpoints'],
+        equals('{count} controlepunten'),
+      );
+      expect(
+        NoesisL10n.translations['nl']!['{streak}d streak'],
+        equals('{streak}d reeks'),
+      );
+      expect(
+        NoesisL10n.translations['es']!['Stopwatch'],
+        equals('Cronómetro'),
+      );
+      expect(
+        NoesisL10n.translations['jp']!['O sistema operacional cognitivo que '],
+        equals('学習を最適化する認知OS、'),
+      );
+      expect(
+        NoesisL10n.translations['jp']!['O sistema operacional cognitivo que '],
+        isNot(equals('あなたと一緒に学ぶ')),
+      );
     });
   });
 
@@ -291,6 +313,210 @@ void main() {
           if (entry.value == enVal &&
               RegExp(r'[A-Za-z]{4,}').hasMatch(entry.value) &&
               !nonLatinAllowedSameAsEn.contains(entry.key)) {
+            unexpected.add('${entry.key} => ${entry.value}');
+          }
+        }
+        expect(
+          unexpected,
+          isEmpty,
+          reason: '$code has unapproved English copy-paste entries: $unexpected',
+        );
+      }
+
+      // Shared brands, cosmetics, UI tech terms, and standard English IT cert domains
+      // intentionally kept uniform across Latin-script localizations.
+      const latinBrandAndTechSameAsEn = {
+        ...nonLatinAllowedSameAsEn,
+        '1.0 General Security Concepts',
+        '2.0 Threats, Vulnerabilities & Mitigations',
+        '3.0 Security Architecture',
+        '4.0 Security Operations',
+        '5.0 Security Program Management',
+        'Design Secure Architectures',
+        'Design Resilient Architectures',
+        'Design High-Performing Architectures',
+        'Design Cost-Optimized Architectures',
+        'Access Control & Authentication (A01/A07)',
+        'Injection, XSS & SSRF (A03/A10)',
+        'Crypto, Config & Supply Chain',
+        'Cluster Architecture & Workloads',
+        'Services, Ingress & NetworkPolicies',
+        'Storage & Configuration',
+        'Troubleshooting & Observability',
+        'Azure Identities & Governance',
+        'Azure Storage',
+        'Azure Compute Resources',
+        'Virtual Networking',
+        'Monitor & Backup',
+        'Cloud Setup & Billing',
+        'Planning & Architecture',
+        'Deploying Solutions (GKE/Run/VMs)',
+        'Operations & Monitoring',
+        'IAM & Security',
+        'Network Fundamentals',
+        'Network Access (VLAN/STP)',
+        'IP Connectivity (Routing/OSPF)',
+        'IP Services',
+        'Security Fundamentals',
+        'Automation & Programmability',
+        'AWS Cloud Practitioner & SAA-C03',
+        'Google Cloud ACE & Architect',
+        'Microsoft Azure AZ-900 / AZ-104',
+        'Kubernetes CKA & App Security',
+        'Kubernetes CKA & Cloud Native Security',
+        'Kubernetes CKA, CKAD & CKS (Troubleshooting, RBAC, NetworkPolicy)',
+        'Kubernetes · CKA',
+        'Aurora',
+        'Episteme',
+        'Logos',
+        'Sakura',
+        'Pomodoro 25m',
+        'Flashcard',
+        'Flashcards',
+        'Flashcards (3)',
+        'Flashcards ({count})',
+        'Flashcards · {subject}',
+        '{count} Flashcards',
+        'Dashboard',
+        'Download',
+        'Menu',
+        'Status',
+        'Status:',
+        'Chat (3)',
+        'Chat ({count})',
+        'Cloud & DevOps',
+        'Cloud Computing',
+        'Cloud Computing · Azure',
+        'Cloud Computing · GCP',
+        'Checkpoint #1 · 00:14:20',
+        'IAM Policies & VPC Security',
+        '🔥 {days}d',
+      };
+
+      const latinCognatesByLocale = <String, Set<String>>{
+        'de': {
+          'Bloco',
+          'Código',
+          'Laranja',
+          'Índigo',
+          'China',
+          'Japão',
+          'Portugal',
+          'Vietnã',
+          'Opção {index}',
+          'Opção B; Opção C; Opção D',
+          'R: {back}',
+          'Timer',
+        },
+        'nl': {
+          'China',
+          'Código',
+          'Índigo',
+          'Japão',
+          'Portugal',
+          'R: {back}',
+          'Vietnã',
+          'Stopwatch',
+        },
+        'id': {
+          'E-MAIL',
+          'Indonésia',
+          'Portugal',
+          'Vietnã',
+          'Total: {duration}',
+          'Stopwatch',
+        },
+        'it': {
+          'E-MAIL',
+          'Ideia',
+          'área',
+          'Indonésia',
+          'Rússia',
+          'Vietnã',
+          'Timer',
+        },
+        'fr': {
+          '3 opções (A–C)',
+          '30 questões',
+          '4 · Acento 1',
+          '4 opções (1–4)',
+          '4 opções (A–D)',
+          '4 opções + CLI',
+          '5 · Acento 2',
+          '5 opções (A–E)',
+          '6 · Acento 3',
+          'Acento 1',
+          'Acento 2',
+          'Acento 3',
+          'Arquitetura',
+          'Certificação',
+          'Colaborativa',
+          'Conceito',
+          'Configuração',
+          'Código',
+          'Desempenho',
+          'França',
+          'Grafite',
+          'Imagem 🖼️',
+          'Laranja',
+          'Lisossomo',
+          'Minutos',
+          'MÓDULOS',
+          'Módulo {part}',
+          'Módulos',
+          'Notificações',
+          'Opção {index}',
+          'PERGUNTA',
+          'Participantes',
+          'Pausar',
+          'Pergunta',
+          'Pergunta #{num}',
+          'Portugal',
+          'Questão (≥ 3s)',
+          'Questão {curr} / {total}',
+          'RAG · 15 questões',
+          'Ribossomo',
+          'Rosa',
+          'Sessões',
+          'Turquesa',
+          '{count} Notas',
+          '{count} Q',
+          '{count} notas',
+          '{points} pts',
+          '{subject} · {count} anotações',
+          '{subject} · {count} questões',
+          '{subject} · {pct}% ({count} questões)',
+          '{title} ({count} notas)',
+          'Índigo',
+        },
+        'es': {
+          'China',
+          'Coral',
+          'Erro',
+          'GERAL',
+          'Geral',
+          'geral',
+          'Ideia',
+          'Indonésia',
+          'Portugal',
+          'Vietnã',
+          'Total: {duration}',
+          '{points} pts',
+          '🔥 {days}d',
+        },
+        'vn': {},
+      };
+
+      for (final code in ['de', 'nl', 'id', 'it', 'fr', 'es', 'vn']) {
+        final langMap = NoesisL10n.translations[code]!;
+        final localeAllow = latinCognatesByLocale[code] ?? const {};
+        final unexpected = <String>[];
+        for (final entry in langMap.entries) {
+          final enVal = enMap[entry.key]!;
+          if (entry.value == enVal &&
+              RegExp(r'[A-Za-z]{4,}').hasMatch(entry.value) &&
+              !latinBrandAndTechSameAsEn.contains(entry.key) &&
+              !localeAllow.contains(entry.key)) {
             unexpected.add('${entry.key} => ${entry.value}');
           }
         }

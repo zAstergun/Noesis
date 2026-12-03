@@ -2226,7 +2226,7 @@ const Map<String, String> langJp = <String, String>{
   'O que é Broken Access Control (A01:2021) e por que é a falha nº 1 do OWASP Top 10?': 'Broken Access Control（A01:2021）とは何か、そしてなぜ OWASP Top 10 の第1位の脆弱性なのですか？',
   'O que é o Teorema CAP em sistemas distribuídos?': '分散システムにおける CAP 定理とは何ですか？',
   'O que é uma tabela hash?': 'ハッシュテーブルとは何ですか？',
-  'O sistema operacional cognitivo que ': 'あなたと一緒に学ぶ',
+  'O sistema operacional cognitivo que ': '学習を最適化する認知OS、',
   'O tema Personalizado (6 cores RGB) é exclusivo para membros VIP.': 'カスタムテーマ（6色 RGB）は VIP メンバー限定です。',
   'O tema Personalizado RGB é um privilégio exclusivo VIP.': 'RGB カスタムテーマは VIP 限定特典です。',
   'O tempo previsto para este simulado chegou ao fim (00:00). Você pode finalizar agora para salvar o resultado e ver o comparativo com a IA, ou continuar revisando.': 'この模擬試験の制限時間に達しました（00:00）。今すぐ終了して結果を保存し AI との比較を見るか、そのまま見直しを続けることができます。',

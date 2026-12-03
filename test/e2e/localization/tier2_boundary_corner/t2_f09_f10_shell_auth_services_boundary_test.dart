@@ -24,11 +24,43 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../harness/test_app_harness.dart';
 import '../helpers/localization_test_helpers.dart';
 
+bool _googleFontsWarmed = false;
+
+Future<void> _warmGoogleFonts(WidgetTester tester) async {
+  if (_googleFontsWarmed) return;
+  final prevOnError = FlutterError.onError;
+  await LocalizationTestHelpers.pumpScreen(
+    tester,
+    Column(
+      children: [
+        for (final w in const [
+          FontWeight.w400,
+          FontWeight.w500,
+          FontWeight.w600,
+          FontWeight.w700,
+          FontWeight.w800,
+          FontWeight.w900,
+        ]) ...[
+          Text('Warm', style: GoogleFonts.manrope(fontWeight: w)),
+          Text('Warm', style: GoogleFonts.jetBrainsMono(fontWeight: w)),
+          Text('Warm', style: GoogleFonts.spaceGrotesk(fontWeight: w)),
+        ],
+      ],
+    ),
+  );
+  await GoogleFonts.pendingFonts();
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+  FlutterError.onError = prevOnError;
+  _googleFontsWarmed = true;
+}
+
 Future<List<String>> _runUnmasked(
   WidgetTester tester,
   Size screenSize,
   Future<void> Function() body,
 ) async {
+  await _warmGoogleFonts(tester);
   final previousOnError = FlutterError.onError;
   final capturedErrors = <FlutterErrorDetails>[];
   tester.view.physicalSize = screenSize;
@@ -249,7 +281,7 @@ void main() {
       (tester) async {
         for (final code in const ['en', 'jp']) {
           await LocalizationTestHelpers.resetState(initialCode: code);
-          await _pumpWrapped(
+          await LocalizationTestHelpers.pumpScreen(
             tester,
             Builder(
               builder: (context) => ElevatedButton(
@@ -381,35 +413,145 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 200));
 
+          final dialogScroll = find
+              .descendant(
+                of: find.byType(Dialog),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+
           // Invalid email error
           final emailField = find.byKey(const Key('profile_email_field'));
-          await tester.ensureVisible(emailField);
+          await tester.dragUntilVisible(
+            emailField,
+            dialogScroll,
+            const Offset(0, -120),
+          );
+          await tester.pump();
           await tester.enterText(emailField, 'bad-email');
+          await tester.pump();
           final emailBtn = find.byKey(const Key('profile_update_email_button'));
-          await tester.ensureVisible(emailBtn);
+          await tester.dragUntilVisible(
+            emailBtn,
+            dialogScroll,
+            const Offset(0, -120),
+          );
+          await tester.pump();
           await tester.tap(emailBtn);
           await tester.pump();
 
           var dialogText = _extractAllTextUnder(tester, find.byType(Dialog));
           expect(
+            dialogText,
+            contains(NoesisL10n.tr('Erro no E-mail', null, 'de')),
+          );
+          expect(
+            dialogText,
+            contains(NoesisL10n.tr('E-mail inválido.', null, 'de')),
+          );
+          expect(
             LocalizationTestHelpers.containsPortugueseLeakage(dialogText),
             isFalse,
           );
 
-          // Short password error
-          final newPassField = find.byKey(const Key('profile_new_password_field'));
-          await tester.ensureVisible(newPassField);
-          await tester.enterText(newPassField, '123');
-          final confirmField = find.byKey(const Key('profile_confirm_password_field'));
-          await tester.ensureVisible(confirmField);
-          await tester.enterText(confirmField, '1234');
-          final passBtn = find.byKey(const Key('profile_update_password_button'));
-          await tester.ensureVisible(passBtn);
+          // Mismatched confirm password error
+          final currentPassField = find.byKey(
+            const Key('profile_current_password_field'),
+          );
+          await tester.dragUntilVisible(
+            currentPassField,
+            dialogScroll,
+            const Offset(0, -120),
+          );
           await tester.pump();
-          await tester.tap(passBtn, warnIfMissed: false);
+          await tester.enterText(currentPassField, 'oldpass123');
+          await tester.pump();
+
+          final newPassField = find.byKey(const Key('profile_new_password_field'));
+          await tester.dragUntilVisible(
+            newPassField,
+            dialogScroll,
+            const Offset(0, -120),
+          );
+          await tester.pump();
+          await tester.enterText(newPassField, '123');
+          await tester.pump();
+
+          final confirmField = find.byKey(
+            const Key('profile_confirm_password_field'),
+          );
+          await tester.dragUntilVisible(
+            confirmField,
+            dialogScroll,
+            const Offset(0, -120),
+          );
+          await tester.pump();
+          await tester.enterText(confirmField, '1234');
+          await tester.pump();
+
+          final passBtn = find.byKey(const Key('profile_update_password_button'));
+          await tester.dragUntilVisible(
+            passBtn,
+            dialogScroll,
+            const Offset(0, -120),
+          );
+          await tester.pump();
+          await tester.tap(passBtn);
           await tester.pump();
 
           dialogText = _extractAllTextUnder(tester, find.byType(Dialog));
+          expect(
+            dialogText,
+            contains(NoesisL10n.tr('Erro ao Alterar Senha', null, 'de')),
+          );
+          expect(
+            dialogText,
+            contains(
+              NoesisL10n.tr(
+                'As novas senhas digitadas não coincidem ou estão vazias.',
+                null,
+                'de',
+              ),
+            ),
+          );
+          expect(
+            LocalizationTestHelpers.containsPortugueseLeakage(dialogText),
+            isFalse,
+          );
+
+          // Short password (< 8 chars) error when confirm matches
+          await tester.dragUntilVisible(
+            confirmField,
+            dialogScroll,
+            const Offset(0, 120),
+          );
+          await tester.pump();
+          await tester.enterText(confirmField, '123');
+          await tester.pump();
+          await tester.dragUntilVisible(
+            passBtn,
+            dialogScroll,
+            const Offset(0, -120),
+          );
+          await tester.pump();
+          await tester.tap(passBtn);
+          await tester.pump();
+
+          dialogText = _extractAllTextUnder(tester, find.byType(Dialog));
+          expect(
+            dialogText,
+            contains(NoesisL10n.tr('Erro ao Alterar Senha', null, 'de')),
+          );
+          expect(
+            dialogText,
+            contains(
+              NoesisL10n.tr(
+                'A nova senha deve ter no mínimo 8 caracteres para sua segurança.',
+                null,
+                'de',
+              ),
+            ),
+          );
           expect(
             LocalizationTestHelpers.containsPortugueseLeakage(dialogText),
             isFalse,
@@ -502,6 +644,7 @@ void main() {
           await tester.pump(const Duration(seconds: 4));
           expect(find.byKey(const Key('insight_gain_toast_e2')), findsNothing);
           expect(find.byKey(const Key('insight_gain_toast_e3')), findsNothing);
+          await TestAppHarness.drainAsync(tester);
         });
 
         expect(overflows, isEmpty);
@@ -574,7 +717,18 @@ void main() {
 
         await tester.tap(find.text(NoesisL10n.tr('Criar Conta', null, 'de')));
         await tester.pump();
+        expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
         var authText = _extractAllTextUnder(tester, find.byType(AuthScreen));
+        expect(
+          authText,
+          contains(
+            NoesisL10n.tr(
+              'Novos cadastros estão temporariamente pausados pela administração.',
+              null,
+              'de',
+            ),
+          ),
+        );
         expect(
           LocalizationTestHelpers.containsPortugueseLeakage(authText),
           isFalse,
@@ -594,7 +748,12 @@ void main() {
         // Empty email
         await tester.tap(submitFinder);
         await tester.pump();
+        expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
         authText = _extractAllTextUnder(tester, find.byType(AuthScreen));
+        expect(
+          authText,
+          contains(NoesisL10n.tr('Por favor, informe seu e-mail.', null, 'de')),
+        );
         expect(
           LocalizationTestHelpers.containsPortugueseLeakage(authText),
           isFalse,
@@ -606,7 +765,14 @@ void main() {
         await tester.ensureVisible(submitFinder);
         await tester.tap(submitFinder);
         await tester.pump();
+        expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
         authText = _extractAllTextUnder(tester, find.byType(AuthScreen));
+        expect(
+          authText,
+          contains(
+            NoesisL10n.tr('Por favor, informe um e-mail válido.', null, 'de'),
+          ),
+        );
         expect(
           LocalizationTestHelpers.containsPortugueseLeakage(authText),
           isFalse,
@@ -623,7 +789,18 @@ void main() {
           find.text(NoesisL10n.tr('Criar Conta Aster', null, 'de')),
         );
         await tester.pump();
+        expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
         authText = _extractAllTextUnder(tester, find.byType(AuthScreen));
+        expect(
+          authText,
+          contains(
+            NoesisL10n.tr(
+              'A senha precisa ter pelo menos 6 caracteres.',
+              null,
+              'de',
+            ),
+          ),
+        );
         expect(
           LocalizationTestHelpers.containsPortugueseLeakage(authText),
           isFalse,
@@ -640,7 +817,28 @@ void main() {
         await TestAppHarness.drainAsync(tester);
 
         expect(find.byType(Dialog), findsOneWidget);
+        final resetEmailField = find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        );
+        expect(resetEmailField, findsOneWidget);
+        await tester.enterText(resetEmailField, '');
+        await tester.pump();
+
+        final sendResetBtn = find.descendant(
+          of: find.byType(Dialog),
+          matching: find.text(
+            NoesisL10n.tr('Enviar Link de Recuperação', null, 'de'),
+          ),
+        );
+        expect(sendResetBtn, findsOneWidget);
+        await tester.tap(sendResetBtn);
+        await tester.pump();
+
+        final expectedResetError = NoesisL10n.tr('Digite seu e-mail.', null, 'de');
+        expect(expectedResetError, isNot(equals('Digite seu e-mail.')));
         final dialogText = _extractAllTextUnder(tester, find.byType(Dialog));
+        expect(dialogText, contains(expectedResetError));
         expect(
           LocalizationTestHelpers.containsPortugueseLeakage(dialogText),
           isFalse,
@@ -662,7 +860,7 @@ void main() {
           'jp': Uri.parse('http://localhost/?error=server_error'),
         }.entries) {
           await LocalizationTestHelpers.resetState(initialCode: entry.key);
-          await _pumpWrapped(
+          await LocalizationTestHelpers.pumpScreen(
             tester,
             AuthScreen(
               onAuthenticated: () {},
@@ -671,8 +869,14 @@ void main() {
             screenSize: const Size(1280, 800),
           );
 
+          expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+          final expectedError = SupabaseService.extractOAuthCallbackError(
+            entry.value,
+          );
+          expect(expectedError, isNotNull);
           final authText = _extractAllTextUnder(tester, find.byType(AuthScreen));
           expect(authText.trim(), isNotEmpty);
+          expect(authText, contains(expectedError!));
           expect(
             LocalizationTestHelpers.containsPortugueseLeakage(authText),
             isFalse,

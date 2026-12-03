@@ -1,9 +1,14 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:archive/archive.dart';
+import 'package:es_compression/zstd.dart';
+// ignore: implementation_imports
+import 'package:es_compression/src/zstd/ffi/library.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noesis/core/audio_service.dart';
 import 'package:noesis/core/gemini_service.dart';
+import 'package:noesis/core/localization/noesis_l10n.dart';
 import 'package:noesis/core/localization/noesis_locale_service.dart';
 import 'package:noesis/core/supabase_service.dart';
 import 'package:noesis/core/theme.dart';
@@ -1247,7 +1252,117 @@ void main() {
       expect(deParsed.rawText, contains('What is TLS?'));
       expect(deParsed.rawText, contains('A: Transport Layer Security'));
     });
+
+    test('DeckFileImporter.parse decompresses Zstd collection.anki21b .apkg packages across en, de, ar, and br', () async {
+      addTearDown(() => NoesisLocaleService.setLanguage('br'));
+
+      final zstdApkgBytes = _buildZstdAnki21bArchiveBytes();
+
+      for (final code in ['en', 'de', 'ar', 'br']) {
+        await NoesisLocaleService.setLanguage(code);
+        final parsed = DeckFileImporter.parse('networks_zstd.apkg', zstdApkgBytes);
+
+        expect(parsed.isAnkiFormat, isTrue, reason: 'isAnkiFormat in $code');
+        expect(parsed.parsedCards.length, equals(1), reason: 'card count in $code');
+        expect(parsed.parsedCards.first.front, equals('What is BGP?'));
+        expect(parsed.parsedCards.first.back, equals('Border Gateway Protocol'));
+        expect(parsed.suggestedTitle, equals('Network Routing Essentials'));
+        expect(parsed.suggestedSubject, equals(NoesisL10n.tr('Redes')));
+
+        if (code != 'br') {
+          expect(parsed.rawText, isNot(contains('Disciplina inferida')), reason: 'PT leak in $code');
+          expect(parsed.rawText, isNot(contains('Baralho Anki')), reason: 'PT leak in $code');
+          expect(parsed.rawText, isNot(contains('Total de cartões')), reason: 'PT leak in $code');
+        }
+      }
+    });
   });
+}
+
+List<int> _buildZstdAnki21bArchiveBytes() {
+  const pageSize = 4096;
+  final dbBytes = List<int>.filled(pageSize * 2, 0);
+
+  const headerStr = 'SQLite format 3\x00';
+  for (int i = 0; i < headerStr.length; i++) {
+    dbBytes[i] = headerStr.codeUnitAt(i);
+  }
+  dbBytes[16] = (pageSize >> 8) & 0xFF;
+  dbBytes[17] = pageSize & 0xFF;
+
+  const deckJsonStr =
+      '{"1": {"id": 1, "name": "Default"}, "1700001": {"id": 1700001, "name": "Network Routing Essentials"}}';
+  final deckJsonBytes = utf8.encode(deckJsonStr);
+  for (int i = 0; i < deckJsonBytes.length; i++) {
+    dbBytes[200 + i] = deckJsonBytes[i];
+  }
+
+  const p2 = pageSize;
+  dbBytes[p2 + 0] = 0x0D;
+  dbBytes[p2 + 3] = 0;
+  dbBytes[p2 + 4] = 1;
+
+  const flds = 'What is BGP?\x1fBorder Gateway Protocol';
+  final fldsBytes = utf8.encode(flds);
+  final stText = fldsBytes.length * 2 + 13;
+
+  final stBytes = <int>[];
+  if (stText < 0x80) {
+    stBytes.add(stText);
+  } else {
+    int val = stText;
+    while (val > 0) {
+      stBytes.insert(0, (val & 0x7F) | (stBytes.isEmpty ? 0 : 0x80));
+      val >>= 7;
+    }
+  }
+
+  final headerSize = 1 + 1 + stBytes.length;
+  final payloadHeader = [headerSize, 1, ...stBytes];
+  final payload = [...payloadHeader, 1, ...fldsBytes];
+
+  final cellOffset = pageSize - payload.length - 4;
+  dbBytes[p2 + cellOffset + 0] = payload.length;
+  dbBytes[p2 + cellOffset + 1] = 1;
+  for (int i = 0; i < payload.length; i++) {
+    dbBytes[p2 + cellOffset + 2 + i] = payload[i];
+  }
+
+  dbBytes[p2 + 8] = (cellOffset >> 8) & 0xFF;
+  dbBytes[p2 + 9] = cellOffset & 0xFF;
+
+  final compressed = _encodeZstdForTest(dbBytes);
+  final archive = Archive();
+  archive.addFile(ArchiveFile('collection.anki21b', compressed.length, compressed));
+  return ZipEncoder().encode(archive);
+}
+
+List<int> _encodeZstdForTest(List<int> rawBytes) {
+  if (ZstdLibrary.userDefinedLibraryPath == null) {
+    final pkgConfig = File('.dart_tool/package_config.json');
+    if (pkgConfig.existsSync()) {
+      final decoded = jsonDecode(pkgConfig.readAsStringSync()) as Map<String, dynamic>;
+      final packages = (decoded['packages'] as List).cast<Map<String, dynamic>>();
+      final esPkg = packages.firstWhere(
+        (p) => p['name'] == 'es_compression',
+        orElse: () => const <String, dynamic>{},
+      );
+      final rootUriRaw = esPkg['rootUri'] as String?;
+      if (rootUriRaw != null) {
+        final rootUri = pkgConfig.uri.resolve(
+          rootUriRaw.endsWith('/') ? rootUriRaw : '$rootUriRaw/',
+        );
+        final libName = Platform.isWindows
+            ? 'eszstd-win64.dll'
+            : (Platform.isMacOS ? 'eszstd-mac64.dylib' : 'libeszstd-linux64.so');
+        final blobFile = File.fromUri(rootUri.resolve('lib/src/zstd/blobs/$libName'));
+        if (blobFile.existsSync()) {
+          ZstdLibrary.userDefinedLibraryPath = blobFile.path;
+        }
+      }
+    }
+  }
+  return zstd.encode(rawBytes);
 }
 
 List<int> _buildMinimalAnkiArchiveBytes() {

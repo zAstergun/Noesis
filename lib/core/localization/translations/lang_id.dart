@@ -2981,7 +2981,7 @@ const Map<String, String> langId = <String, String>{
   'Texto de Apoio': 'Teks Pendukung',
   'Textos informativos seguidos de textos argumentativos e análise de nuance.': 'Teks informatif diikuti oleh teks argumentatif dan analisis nuansa.',
   'Timeline': 'Linimasa',
-  'Timer': 'Timer',
+  'Timer': 'Pewaktu',
   'Timer Stopwatch e Pomodoro por disciplina': 'Timer Stopwatch dan Pomodoro per mata pelajaran',
   'Timer e metas': 'Timer dan target',
   'Tocando': 'Memutar',

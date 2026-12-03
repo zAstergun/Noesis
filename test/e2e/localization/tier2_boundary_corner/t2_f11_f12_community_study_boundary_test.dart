@@ -27,11 +27,43 @@ import 'package:noesis/features/tracker/tracker_screen.dart';
 import '../../harness/test_app_harness.dart';
 import '../helpers/localization_test_helpers.dart';
 
+bool _googleFontsWarmed = false;
+
+Future<void> _warmGoogleFonts(WidgetTester tester) async {
+  if (_googleFontsWarmed) return;
+  final prevOnError = FlutterError.onError;
+  await LocalizationTestHelpers.pumpScreen(
+    tester,
+    Column(
+      children: [
+        for (final w in const [
+          FontWeight.w400,
+          FontWeight.w500,
+          FontWeight.w600,
+          FontWeight.w700,
+          FontWeight.w800,
+          FontWeight.w900,
+        ]) ...[
+          Text('Warm', style: GoogleFonts.manrope(fontWeight: w)),
+          Text('Warm', style: GoogleFonts.jetBrainsMono(fontWeight: w)),
+          Text('Warm', style: GoogleFonts.spaceGrotesk(fontWeight: w)),
+        ],
+      ],
+    ),
+  );
+  await GoogleFonts.pendingFonts();
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+  FlutterError.onError = prevOnError;
+  _googleFontsWarmed = true;
+}
+
 Future<List<String>> _runUnmasked(
   WidgetTester tester,
   Size screenSize,
   Future<void> Function() body,
 ) async {
+  await _warmGoogleFonts(tester);
   final previousOnError = FlutterError.onError;
   final capturedErrors = <FlutterErrorDetails>[];
   tester.view.physicalSize = screenSize;
@@ -129,14 +161,14 @@ void main() {
           await tester.pump(const Duration(milliseconds: 350));
 
           final popover = find.byKey(const Key('profile_search_popover_menu'));
-          if (popover.evaluate().isNotEmpty) {
-            final popoverText = _extractAllTextUnder(tester, popover);
-            expect(popoverText, isNot(contains('Nenhum perfil encontrado')));
-            expect(
-              LocalizationTestHelpers.containsPortugueseLeakage(popoverText),
-              isFalse,
-            );
-          }
+          expect(popover, findsOneWidget);
+          final popoverText = _extractAllTextUnder(tester, popover);
+          expect(popoverText, contains('nonexistent_handle_xyz'));
+          expect(popoverText, isNot(contains('Nenhum perfil encontrado')));
+          expect(
+            LocalizationTestHelpers.containsPortugueseLeakage(popoverText),
+            isFalse,
+          );
         });
 
         expect(overflows, isEmpty);
@@ -241,11 +273,11 @@ void main() {
 
           final lastTier = RankingEloCatalog.tiers.last;
           final lastTierFinder = find.byKey(Key('ranking_elo_tier_${lastTier.id}'));
-          if (lastTierFinder.evaluate().isNotEmpty) {
-            await tester.ensureVisible(lastTierFinder);
-            await tester.tap(lastTierFinder);
-            await tester.pump();
-          }
+          expect(lastTierFinder, findsOneWidget);
+          await tester.ensureVisible(lastTierFinder);
+          await tester.pump();
+          await tester.tap(lastTierFinder);
+          await tester.pump();
 
           final rankingText = _extractAllTextUnder(
             tester,
@@ -375,26 +407,26 @@ void main() {
                 w.key is ValueKey<String> &&
                 (w.key! as ValueKey<String>).value.startsWith('shop_buy_'),
           );
-          if (buyFinder.evaluate().isNotEmpty) {
-            await tester.ensureVisible(buyFinder.first);
-            await tester.tap(buyFinder.first);
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 200));
+          expect(buyFinder, findsWidgets);
+          await tester.ensureVisible(buyFinder.first);
+          await tester.pump();
+          await tester.tap(buyFinder.first);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
 
-            if (find.byType(SnackBar).evaluate().isNotEmpty) {
-              final snackText = _extractAllTextUnder(
-                tester,
-                find.byType(SnackBar),
-              );
-              expect(snackText, isNot(contains('Saldo insuficiente')));
-              expect(
-                LocalizationTestHelpers.containsPortugueseLeakage(snackText),
-                isFalse,
-              );
-            }
-            await tester.pump(const Duration(seconds: 4));
-            await TestAppHarness.drainAsync(tester);
-          }
+          expect(find.byType(SnackBar), findsOneWidget);
+          final snackText = _extractAllTextUnder(
+            tester,
+            find.byType(SnackBar),
+          );
+          expect(snackText.trim(), isNotEmpty);
+          expect(snackText, isNot(contains('Saldo insuficiente')));
+          expect(
+            LocalizationTestHelpers.containsPortugueseLeakage(snackText),
+            isFalse,
+          );
+          await tester.pump(const Duration(seconds: 4));
+          await TestAppHarness.drainAsync(tester);
         });
 
         expect(overflows, isEmpty);

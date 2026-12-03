@@ -10,11 +10,43 @@ import 'package:noesis/widgets/country_flag_icon.dart';
 import '../../harness/test_app_harness.dart';
 import '../helpers/localization_test_helpers.dart';
 
+bool _googleFontsWarmed = false;
+
+Future<void> _warmGoogleFonts(WidgetTester tester) async {
+  if (_googleFontsWarmed) return;
+  final prevOnError = FlutterError.onError;
+  await LocalizationTestHelpers.pumpScreen(
+    tester,
+    Column(
+      children: [
+        for (final w in const [
+          FontWeight.w400,
+          FontWeight.w500,
+          FontWeight.w600,
+          FontWeight.w700,
+          FontWeight.w800,
+          FontWeight.w900,
+        ]) ...[
+          Text('Warm', style: GoogleFonts.manrope(fontWeight: w)),
+          Text('Warm', style: GoogleFonts.jetBrainsMono(fontWeight: w)),
+          Text('Warm', style: GoogleFonts.spaceGrotesk(fontWeight: w)),
+        ],
+      ],
+    ),
+  );
+  await GoogleFonts.pendingFonts();
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+  FlutterError.onError = prevOnError;
+  _googleFontsWarmed = true;
+}
+
 Future<List<String>> _runUnmasked(
   WidgetTester tester,
   Size screenSize,
   Future<void> Function() body,
 ) async {
+  await _warmGoogleFonts(tester);
   final previousOnError = FlutterError.onError;
   final capturedErrors = <FlutterErrorDetails>[];
   tester.view.physicalSize = screenSize;
@@ -201,14 +233,8 @@ void main() {
       (tester) async {
         await LocalizationTestHelpers.resetState(initialCode: 'ar');
         const size = Size(1280, 800);
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
 
-        await _pumpWrapped(
+        await LocalizationTestHelpers.pumpScreen(
           tester,
           LandingScreen(onOpenLogin: () {}),
           screenSize: size,
@@ -265,14 +291,8 @@ void main() {
       (tester) async {
         await LocalizationTestHelpers.resetState(initialCode: 'en');
         const size = Size(360, 780);
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
 
-        await _pumpWrapped(
+        await LocalizationTestHelpers.pumpScreen(
           tester,
           LandingScreen(onOpenLogin: () {}),
           screenSize: size,
@@ -317,14 +337,8 @@ void main() {
       (tester) async {
         await LocalizationTestHelpers.resetState(initialCode: 'kr');
         const size = Size(1280, 800);
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
 
-        await _pumpWrapped(
+        await LocalizationTestHelpers.pumpScreen(
           tester,
           LandingScreen(onOpenLogin: () {}),
           screenSize: size,

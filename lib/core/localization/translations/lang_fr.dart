@@ -2934,7 +2934,7 @@ const Map<String, String> langFr = <String, String>{
   'Tamanho por baralho:': 'Taille par paquet :',
   'Também compartilhei o baralho 3D de Controle de Constitucionalidade.': 'J\'ai aussi partagé le paquet 3D sur le contrôle de constitutionnalité.',
   'Teal-ciano limpo e leve sobre fundo azul-esverdeado suave com acento complementar em violeta.': 'Bleu-vert cyan épuré et léger sur fond bleu-vert doux avec accent complémentaire violet.',
-  'Tech & Cloud': 'Tech & Cloud',
+  'Tech & Cloud': 'Technologie et Cloud',
   'Tecnologia': 'Technologie',
   'Tecnologia & Segurança': 'Technologie et sécurité',
   'Tecnologia da Computação': 'Technologie informatique',

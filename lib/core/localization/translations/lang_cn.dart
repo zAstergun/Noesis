@@ -2484,7 +2484,7 @@ const Map<String, String> langCn = <String, String>{
   'Qual é a complexidade média de busca em uma tabela hash bem dimensionada?': '设计良好的哈希表的平均查找时间复杂度是多少？',
   'Qual é a principal vantagem das curvas elípticas (ECC) em relação ao RSA tradicional na criptografia assimétrica moderna?': '在现代非对称加密中，椭圆曲线密码（ECC）相比传统 RSA 的主要优势是什么？',
   'Quarta': '周三',
-  'Quase! ': '差一点！',
+  'Quase! ': '差一点！ ',
   'Questão (≥ 3s)': '题目（≥ 3 秒）',
   'Questão certa no Simulado{ctx}': '模拟考答对题目{ctx}',
   'Questão respondida no Simulado{ctx}': '模拟考作答题目{ctx}',

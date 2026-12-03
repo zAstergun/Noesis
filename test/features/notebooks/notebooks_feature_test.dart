@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noesis/core/gemini_service.dart';
+import 'package:noesis/core/localization/noesis_l10n.dart';
 import 'package:noesis/core/localization/noesis_locale_service.dart';
 import 'package:noesis/core/supabase_service.dart';
 import 'package:noesis/features/notebooks/models/notebook_model.dart';
@@ -541,6 +542,104 @@ void main() {
 
       await NoesisLocaleService.setLanguage('ar');
       expect(StudyNote.fromMap({}).title, isNot(equals('Sem título')));
+    });
+
+    testWidgets('10. NotebooksScreen Arabic locale date search matches 5/11 despite U+200F bidi mark', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 950);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() async {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        await NoesisLocaleService.setLanguage('br');
+      });
+
+      await NoesisLocaleService.setLanguage('ar');
+
+      final matchingNb = StudyNotebook(
+        id: 'nb-ar-date-match',
+        title: 'Arabic Date Match Notebook',
+        subject: 'Technology',
+        description: 'Testing Arabic date matching',
+        notes: [
+          StudyNote(
+            id: 'note-nov-5',
+            notebookId: 'nb-ar-date-match',
+            title: 'Note November Five',
+            content: 'Content A',
+            updatedAt: DateTime(2026, 11, 5, 10, 0),
+          ),
+          StudyNote(
+            id: 'note-oct-20',
+            notebookId: 'nb-ar-date-match',
+            title: 'Note October Twenty',
+            content: 'Content B',
+            updatedAt: DateTime(2026, 10, 20, 10, 0),
+          ),
+        ],
+      );
+      final otherNb = StudyNotebook(
+        id: 'nb-ar-date-other',
+        title: 'Arabic Date Other Notebook',
+        subject: 'Math',
+        description: 'Different date',
+        notes: [
+          StudyNote(
+            id: 'note-aug-15',
+            notebookId: 'nb-ar-date-other',
+            title: 'Note August Fifteen',
+            content: 'Content C',
+            updatedAt: DateTime(2026, 8, 15, 10, 0),
+          ),
+        ],
+      );
+
+      await SupabaseService.saveNotebook(matchingNb);
+      await SupabaseService.saveNotebook(otherNb);
+      addTearDown(() async {
+        await SupabaseService.deleteNotebook(matchingNb.id);
+        await SupabaseService.deleteNotebook(otherNb.id);
+      });
+
+      await TestAppHarness.pumpInHarness(
+        tester,
+        const NotebooksScreen(),
+      );
+
+      // Grid search for '5/11' in Arabic locale where DateFormat.Md('ar_SA') outputs '5\u200F/11'
+      final gridSearchField = find.byType(TextField).first;
+      await tester.enterText(gridSearchField, '5/11');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Arabic Date Match Notebook'), findsOneWidget);
+      expect(find.text('Arabic Date Other Notebook'), findsNothing);
+
+      // Clear grid search, open notebook, and verify detail view search matches '5/11'
+      await tester.enterText(gridSearchField, '');
+      await tester.pumpAndSettle();
+
+      final matchCard = find.ancestor(
+        of: find.text('Arabic Date Match Notebook'),
+        matching: find.byType(Container),
+      );
+      final openBtn = find.descendant(
+        of: matchCard,
+        matching: find.text(NoesisL10n.tr('Abrir Caderno 📖')),
+      );
+      await tester.tap(openBtn.first);
+      await tester.pumpAndSettle();
+
+      final detailSearch = find.widgetWithText(
+        TextField,
+        NoesisL10n.tr('Buscar tags, nomes ou data...'),
+      );
+      expect(detailSearch, findsOneWidget);
+      await tester.enterText(detailSearch, '5/11');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Note November Five'), findsWidgets);
+      expect(find.text('Note October Twenty'), findsNothing);
+
+      await TestAppHarness.drainAsync(tester);
     });
   });
 }

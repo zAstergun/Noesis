@@ -2112,7 +2112,10 @@ class NoesisAgentTools {
       case 'create_roadmap':
         final subject = (args['subject'] ?? NoesisL10n.tr('Geral')).toString().trim();
         final goal = (args['goal'] ?? (args['title'] ?? NoesisL10n.tr('Dominar {subject}', {'subject': subject}))).toString().trim();
-        final level = (args['level'] ?? NoesisL10n.defaultRoadmapLevel).toString().trim();
+        final rawLevel = (args['level'] ?? NoesisL10n.defaultRoadmapLevel).toString().trim();
+        final level = rawLevel.isEmpty
+            ? NoesisL10n.tr(NoesisL10n.defaultRoadmapLevel)
+            : NoesisL10n.tr(rawLevel);
         final weeks = ((args['estimated_weeks'] as num?)?.toInt() ?? 4).clamp(1, 52);
         final generated = await generateRoadmap(
           subject: subject,
