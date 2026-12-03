@@ -155,14 +155,22 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
         return StatefulBuilder(
           builder: (dialogCtx, setModalState) {
             final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
+            final isMobile = MediaQuery.of(dialogCtx).size.width < 700;
 
             return Dialog(
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 12 : 40,
+                vertical: isMobile ? 16 : 24,
+              ),
               backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 580),
-                child: Padding(
-                  padding: const EdgeInsets.all(28),
+                constraints: BoxConstraints(
+                  maxWidth: 580,
+                  maxHeight: MediaQuery.of(dialogCtx).size.height * 0.90,
+                ),
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.all(isMobile ? 18 : 28),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -502,17 +510,648 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
         return StatefulBuilder(
           builder: (dialogCtx, setModalState) {
             final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
+            final screenWidth = MediaQuery.of(dialogCtx).size.width;
+            final isMobile = screenWidth < 700;
+
+            Widget buildTitleField() {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    dialogCtx.tr('TÍTULO DA ANOTAÇÃO *'),
+                    style: GoogleFonts.manrope(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                      color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: InputDecoration(
+                      hintText: dialogCtx.tr('Ex: Resumo sobre Protocolos de Enlace e Criptografia...'),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            Widget buildTagsField() {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    dialogCtx.tr('TAGS (SEPARADAS POR VÍRGULA)'),
+                    style: GoogleFonts.manrope(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                      color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: tagsCtrl,
+                    decoration: InputDecoration(
+                      hintText: dialogCtx.tr('Ex: Redes, TLS, Resumo'),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            Widget buildContentEditor({required bool expand}) {
+              final editorBox = Container(
+                height: expand ? null : 210,
+                decoration: BoxDecoration(
+                  color: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                  borderRadius: BorderRadius.circular(AsterConstants.radiusMedium),
+                  border: Border.all(
+                    color: isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset,
+                  ),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 46),
+                        child: TextField(
+                          controller: contentCtrl,
+                          maxLines: null,
+                          expands: true,
+                          textAlignVertical: TextAlignVertical.top,
+                          style: GoogleFonts.manrope(
+                            fontSize: 13.5,
+                            height: 1.5,
+                            color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: dialogCtx.tr(
+                              'Escreva suas notas de estudo aqui...\n\nVocê pode usar títulos (# Título), tópicos (* item), blocos de código (```codigo```) ou colar links.',
+                            ),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                            filled: false,
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Barra de Ações e Aviso posicionada dentro do bloco da anotação (canto inferior final)
+                    PositionedDirectional(
+                      bottom: 8,
+                      end: 10,
+                      start: 10,
+                      child: Align(
+                        alignment: AlignmentDirectional.bottomEnd,
+                        child: previousNoteText != null
+                            // Aviso inline que aparece SOMENTE no bloco da anotação com botão para retornar
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                                  border: Border.all(
+                                    color: isDark ? AsterConstants.surfaceInsetDark : const Color(0xFFCBD5E1),
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.08),
+                                      blurRadius: 4,
+                                      offset: const Offset(0, 1),
+                                    ),
+                                  ],
+                                ),
+                                child: Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    const Icon(Icons.check_circle_rounded, size: 13, color: AsterConstants.menta),
+                                    Text(
+                                      dialogCtx.tr('Formatado com IA ✨'),
+                                      style: GoogleFonts.manrope(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: () {
+                                        contentCtrl.text = previousNoteText!;
+                                        setModalState(() => previousNoteText = null);
+                                      },
+                                      borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                                        decoration: BoxDecoration(
+                                          color: AsterTheme.primary(context).withValues(alpha: 0.15),
+                                          borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                                          border: Border.all(
+                                            color: AsterTheme.primary(context).withValues(alpha: 0.4),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.undo_rounded, size: 12, color: AsterTheme.primary(context)),
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              dialogCtx.tr('Retornar'),
+                                              style: GoogleFonts.manrope(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: AsterTheme.primary(context),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: () => setModalState(() => previousNoteText = null),
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(2),
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 14,
+                                          color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            // Botão de Formatação com IA (visível quando não há aviso ativo)
+                            : Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: (isSaving || isFormattingWithAi)
+                                      ? null
+                                      : () async {
+                                          final raw = contentCtrl.text.trim();
+                                          if (raw.isEmpty) {
+                                            return;
+                                          }
+
+                                          final originalText = contentCtrl.text;
+                                          setModalState(() {
+                                            isFormattingWithAi = true;
+                                            previousNoteText = null;
+                                          });
+                                          try {
+                                            final formatted = await GeminiService.formatStudyNote(
+                                              rawText: raw,
+                                              topicOrSubject: notebook.subject,
+                                            );
+                                            if (formatted.trim().isNotEmpty) {
+                                              contentCtrl.text = formatted.trim();
+                                              setModalState(() {
+                                                previousNoteText = originalText;
+                                              });
+                                            }
+                                          } catch (e) {
+                                            debugPrint('Erro ao formatar com IA: $e');
+                                          } finally {
+                                            setModalState(() => isFormattingWithAi = false);
+                                          }
+                                        },
+                                  borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: isFormattingWithAi
+                                          ? AsterTheme.primary(context).withValues(alpha: 0.2)
+                                          : (isDark ? const Color(0xFF26204E) : const Color(0xFFF3F0FF)),
+                                      borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                                      border: Border.all(
+                                        color: isDark ? AsterTheme.primary(context) : AsterTheme.primary(context).withValues(alpha: 0.7),
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: AsterTheme.primary(context).withValues(alpha: 0.15),
+                                          blurRadius: 4,
+                                          offset: const Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (isFormattingWithAi) ...[
+                                          SizedBox(
+                                            width: 12,
+                                            height: 12,
+                                            child: CircularProgressIndicator(strokeWidth: 2, color: AsterTheme.primary(context)),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            dialogCtx.tr('Formatando...'),
+                                            style: GoogleFonts.manrope(fontSize: 10.5, fontWeight: FontWeight.w700, color: AsterTheme.primary(context)),
+                                          ),
+                                        ] else ...[
+                                          Icon(Icons.auto_awesome_rounded, size: 12, color: AsterTheme.primary(context)),
+                                          const SizedBox(width: 5),
+                                          Flexible(
+                                            child: Text(
+                                              dialogCtx.tr('Corrigir Formatação com IA ✨'),
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.manrope(fontSize: 10.5, fontWeight: FontWeight.w700, color: AsterTheme.primary(context)),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    dialogCtx.tr('CONTEÚDO DA ANOTAÇÃO (SUPORTA MARKDOWN) *'),
+                    style: GoogleFonts.manrope(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                      color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (expand) Expanded(child: editorBox) else editorBox,
+                ],
+              );
+            }
+
+            Widget buildLinksPanel({required bool expand}) {
+              final linksListWidget = draftLinks.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Center(
+                        child: Text(
+                          dialogCtx.tr('Nenhum link ou imagem adicionado ainda.'),
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.manrope(
+                            fontSize: 11,
+                            color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                          ),
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      shrinkWrap: !expand,
+                      physics: expand ? null : const NeverScrollableScrollPhysics(),
+                      itemCount: draftLinks.length,
+                      separatorBuilder: (ctx, idx) => const SizedBox(height: 6),
+                      itemBuilder: (ctx, idx) {
+                        final link = draftLinks[idx];
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                link.isImage ? Icons.image_rounded : Icons.link_rounded,
+                                size: 16,
+                                color: link.isImage ? AsterConstants.menta : AsterTheme.primary(context),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      link.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.manrope(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
+                                      ),
+                                    ),
+                                    Text(
+                                      link.url,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.manrope(
+                                        fontSize: 9.5,
+                                        color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 14, color: AsterConstants.coral),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
+                                onPressed: () {
+                                  setModalState(() => draftLinks.removeAt(idx));
+                                },
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    );
+
+              return Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                  borderRadius: BorderRadius.circular(AsterConstants.radiusMedium),
+                  border: Border.all(
+                    color: isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      dialogCtx.tr('LINKS & IMAGENS ANEXADAS 🖼️'),
+                      style: GoogleFonts.manrope(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                        color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      dialogCtx.tr('Adicione URLs de sites de estudo ou links de imagens para renderização visual automática na anotação.'),
+                      style: GoogleFonts.manrope(
+                        fontSize: 11,
+                        color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Formulário rápido para adicionar novo Link / Imagem
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              SoftClayChoiceChip(
+                                label: dialogCtx.tr('Imagem 🖼️'),
+                                icon: Icons.image_rounded,
+                                selected: isImageToggle,
+                                compact: true,
+                                onTap: () => setModalState(() => isImageToggle = true),
+                              ),
+                              SoftClayChoiceChip(
+                                label: dialogCtx.tr('Link Web 🔗'),
+                                icon: Icons.link_rounded,
+                                selected: !isImageToggle,
+                                compact: true,
+                                onTap: () => setModalState(() => isImageToggle = false),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: newUrlCtrl,
+                            decoration: InputDecoration(
+                              hintText: isImageToggle ? 'https://.../diagrama.png' : 'https://exemplo.com/artigo',
+                              prefixIcon: Icon(isImageToggle ? Icons.image_rounded : Icons.link_rounded, size: 16),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            ),
+                            onChanged: (_) => setModalState(() {}),
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: newTitleCtrl,
+                            decoration: InputDecoration(
+                              hintText: isImageToggle
+                                  ? dialogCtx.tr('Legenda da imagem (opcional)')
+                                  : dialogCtx.tr('Título do link de referência'),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+
+                          // Prévia ao vivo da imagem se digitada!
+                          if (isImageToggle && newUrlCtrl.text.trim().startsWith('http')) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.network(
+                                newUrlCtrl.text.trim(),
+                                height: 90,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                                errorBuilder: (ctx, err, stack) => Container(
+                                  height: 60,
+                                  alignment: Alignment.center,
+                                  color: AsterConstants.coral.withValues(alpha: 0.1),
+                                  child: Text(
+                                    ctx.tr('URL de imagem inválida ou inacessível'),
+                                    style: GoogleFonts.manrope(fontSize: 10, color: AsterConstants.coral),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              icon: const Icon(Icons.add_rounded, size: 16),
+                              label: Text(isImageToggle ? dialogCtx.tr('Adicionar Imagem') : dialogCtx.tr('Adicionar Link')),
+                              style: ElevatedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                backgroundColor: AsterTheme.primary(context),
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: () {
+                                final url = newUrlCtrl.text.trim();
+                                if (url.isEmpty || !url.startsWith('http')) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(NoesisL10n.tr('Por favor, informe uma URL válida iniciando com http:// ou https://')),
+                                    ),
+                                  );
+                                  return;
+                                }
+
+                                final title = newTitleCtrl.text.trim().isNotEmpty
+                                    ? newTitleCtrl.text.trim()
+                                    : (isImageToggle ? NoesisL10n.tr('Imagem de Estudo') : url);
+
+                                setModalState(() {
+                                  draftLinks.add(
+                                    StudyLink(
+                                      id: 'link-${DateTime.now().millisecondsSinceEpoch}',
+                                      url: url,
+                                      title: title,
+                                      isImage: isImageToggle,
+                                    ),
+                                  );
+                                  newUrlCtrl.clear();
+                                  newTitleCtrl.clear();
+                                });
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Lista de links já adicionados
+                    if (expand) Expanded(child: linksListWidget) else linksListWidget,
+                  ],
+                ),
+              );
+            }
+
+            final reviewToggle = InkWell(
+              borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+              onTap: () => setModalState(() => draftNeedsReview = !draftNeedsReview),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: draftNeedsReview
+                      ? AsterConstants.ambar.withValues(alpha: 0.16)
+                      : (isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt),
+                  borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                  border: Border.all(
+                    color: draftNeedsReview
+                        ? AsterConstants.ambar
+                        : (isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      draftNeedsReview ? Icons.bookmark_rounded : Icons.bookmark_add_outlined,
+                      size: 16,
+                      color: draftNeedsReview ? AsterConstants.ambar : AsterTheme.primary(context),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        draftNeedsReview
+                            ? dialogCtx.tr('Marcada para revisão')
+                            : dialogCtx.tr('Marcar para revisar'),
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.manrope(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: draftNeedsReview
+                              ? AsterConstants.ambar
+                              : (isDark ? AsterConstants.textLight : AsterConstants.textDark),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+
+            Future<void> handleSave() async {
+              final title = titleCtrl.text.trim();
+              final content = contentCtrl.text.trim();
+              if (title.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(NoesisL10n.tr('Por favor, informe o título da anotação.'))),
+                );
+                return;
+              }
+
+              setModalState(() => isSaving = true);
+
+              final parsedTags = tagsCtrl.text
+                  .split(',')
+                  .map((t) => t.trim())
+                  .where((t) => t.isNotEmpty)
+                  .toList();
+
+              final updatedNote = StudyNote(
+                id: note?.id ?? 'note-${DateTime.now().millisecondsSinceEpoch}',
+                notebookId: notebook.id,
+                title: title,
+                content: content,
+                links: draftLinks,
+                tags: parsedTags.isNotEmpty ? parsedTags : [notebook.subject],
+                needsReview: draftNeedsReview,
+                lastReviewedAt: note?.lastReviewedAt,
+                reviewCount: note?.reviewCount ?? 0,
+                createdAt: note?.createdAt ?? DateTime.now(),
+              );
+
+              final scope = widget.groupScope;
+              if (scope != null) {
+                await StudyGroupsService.instance.saveGroupNote(
+                  scope.groupId,
+                  notebook.id,
+                  updatedNote,
+                );
+              } else {
+                await SupabaseService.saveNote(notebook.id, updatedNote);
+              }
+
+              if (dialogCtx.mounted) {
+                Navigator.pop(dialogCtx);
+              }
+              if (!mounted) return;
+              await _loadNotebooks();
+              if (!mounted) return;
+
+              setState(() {
+                _selectedNote = updatedNote;
+              });
+
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    NoesisL10n.tr('Anotação "{title}" salva com sucesso! 🎉', {'title': title}),
+                  ),
+                ),
+              );
+            }
 
             return Dialog(
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 12 : 40,
+                vertical: isMobile ? 16 : 24,
+              ),
               backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: 860,
-                  maxHeight: MediaQuery.of(dialogCtx).size.height * 0.90,
+                  maxHeight: MediaQuery.of(dialogCtx).size.height * (isMobile ? 0.92 : 0.90),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(26),
+                  padding: EdgeInsets.all(isMobile ? 16 : 26),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -520,15 +1159,15 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
                       Row(
                         children: [
                           Container(
-                            width: 44,
-                            height: 44,
+                            width: isMobile ? 38 : 44,
+                            height: isMobile ? 38 : 44,
                             decoration: BoxDecoration(
                               color: _parseColor(notebook.colorHex).withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(AsterConstants.radiusMedium),
                             ),
-                            child: Icon(Icons.note_alt_rounded, color: _parseColor(notebook.colorHex), size: 22),
+                            child: Icon(Icons.note_alt_rounded, color: _parseColor(notebook.colorHex), size: isMobile ? 20 : 22),
                           ),
-                          const SizedBox(width: 14),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -536,7 +1175,7 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
                                 Text(
                                   isEditing ? dialogCtx.tr('Editar Anotação 📝') : dialogCtx.tr('Nova Anotação 📝'),
                                   style: GoogleFonts.manrope(
-                                    fontSize: 18,
+                                    fontSize: isMobile ? 16 : 18,
                                     fontWeight: FontWeight.w800,
                                     color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
                                   ),
@@ -546,8 +1185,10 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
                                     'Caderno: {title} · Anote conceitos, adicione referências e links com imagens renderizadas',
                                     {'title': notebook.title},
                                   ),
+                                  maxLines: isMobile ? 2 : 3,
+                                  overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.manrope(
-                                    fontSize: 12,
+                                    fontSize: isMobile ? 11.5 : 12,
                                     color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
                                   ),
                                 ),
@@ -560,663 +1201,119 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 18),
+                      SizedBox(height: isMobile ? 14 : 18),
 
-                      // Título & Tags
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
+                      // Corpo Responsivo
+                      if (isMobile)
+                        Expanded(
+                          child: SingleChildScrollView(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  dialogCtx.tr('TÍTULO DA ANOTAÇÃO *'),
-                                  style: GoogleFonts.manrope(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.8,
-                                    color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                TextField(
-                                  controller: titleCtrl,
-                                  decoration: InputDecoration(
-                                    hintText: dialogCtx.tr('Ex: Resumo sobre Protocolos de Enlace e Criptografia...'),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                  ),
-                                ),
+                                buildTitleField(),
+                                const SizedBox(height: 12),
+                                buildTagsField(),
+                                const SizedBox(height: 14),
+                                buildContentEditor(expand: false),
+                                const SizedBox(height: 14),
+                                buildLinksPanel(expand: false),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  dialogCtx.tr('TAGS (SEPARADAS POR VÍRGULA)'),
-                                  style: GoogleFonts.manrope(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.8,
-                                    color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                TextField(
-                                  controller: tagsCtrl,
-                                  decoration: InputDecoration(
-                                    hintText: dialogCtx.tr('Ex: Redes, TLS, Resumo'),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Conteúdo (Editor Markdown)
-                      Expanded(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        )
+                      else ...[
+                        // Título & Tags
+                        Row(
                           children: [
-                            // Campo de Texto da Anotação
-                            Expanded(
-                              flex: 5,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    dialogCtx.tr('CONTEÚDO DA ANOTAÇÃO (SUPORTA MARKDOWN) *'),
-                                    style: GoogleFonts.manrope(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.8,
-                                      color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Expanded(
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
-                                        borderRadius: BorderRadius.circular(AsterConstants.radiusMedium),
-                                        border: Border.all(
-                                          color: isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset,
-                                        ),
-                                      ),
-                                      child: Stack(
-                                        children: [
-                                          Positioned.fill(
-                                            child: Padding(
-                                              padding: const EdgeInsets.fromLTRB(14, 12, 14, 46),
-                                              child: TextField(
-                                                controller: contentCtrl,
-                                                maxLines: null,
-                                                expands: true,
-                                                textAlignVertical: TextAlignVertical.top,
-                                                style: GoogleFonts.manrope(
-                                                  fontSize: 13.5,
-                                                  height: 1.5,
-                                                  color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
-                                                ),
-                                                decoration: InputDecoration(
-                                                  hintText: dialogCtx.tr(
-                                                    'Escreva suas notas de estudo aqui...\n\nVocê pode usar títulos (# Título), tópicos (* item), blocos de código (```codigo```) ou colar links.',
-                                                  ),
-                                                  border: InputBorder.none,
-                                                  enabledBorder: InputBorder.none,
-                                                  focusedBorder: InputBorder.none,
-                                                  contentPadding: EdgeInsets.zero,
-                                                  filled: false,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          // Barra de Ações e Aviso posicionada dentro do bloco da anotação (canto inferior final)
-                                          PositionedDirectional(
-                                            bottom: 8,
-                                            end: 10,
-                                            child: previousNoteText != null
-                                                // Aviso inline que aparece SOMENTE no bloco da anotação com botão para retornar
-                                                ? Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                                    decoration: BoxDecoration(
-                                                      color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                                                      borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                                                      border: Border.all(
-                                                        color: isDark ? AsterConstants.surfaceInsetDark : const Color(0xFFCBD5E1),
-                                                      ),
-                                                      boxShadow: [
-                                                        BoxShadow(
-                                                          color: Colors.black.withValues(alpha: 0.08),
-                                                          blurRadius: 4,
-                                                          offset: const Offset(0, 1),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisSize: MainAxisSize.min,
-                                                      children: [
-                                                        const Icon(Icons.check_circle_rounded, size: 13, color: AsterConstants.menta),
-                                                        const SizedBox(width: 5),
-                                                        Text(
-                                                          dialogCtx.tr('Formatado com IA ✨'),
-                                                          style: GoogleFonts.manrope(
-                                                            fontSize: 10.5,
-                                                            fontWeight: FontWeight.w700,
-                                                            color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
-                                                          ),
-                                                        ),
-                                                        const SizedBox(width: 8),
-                                                        InkWell(
-                                                          onTap: () {
-                                                            contentCtrl.text = previousNoteText!;
-                                                            setModalState(() => previousNoteText = null);
-                                                          },
-                                                          borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                                                          child: Container(
-                                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                                                            decoration: BoxDecoration(
-                                                              color: AsterTheme.primary(context).withValues(alpha: 0.15),
-                                                              borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                                                              border: Border.all(
-                                                                color: AsterTheme.primary(context).withValues(alpha: 0.4),
-                                                              ),
-                                                            ),
-                                                            child: Row(
-                                                              mainAxisSize: MainAxisSize.min,
-                                                              children: [
-                                                                Icon(Icons.undo_rounded, size: 12, color: AsterTheme.primary(context)),
-                                                                const SizedBox(width: 3),
-                                                                Text(
-                                                                  dialogCtx.tr('Retornar'),
-                                                                  style: GoogleFonts.manrope(
-                                                                    fontSize: 10.5,
-                                                                    fontWeight: FontWeight.w800,
-                                                                    color: AsterTheme.primary(context),
-                                                                  ),
-                                                                ),
-                                                              ],
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        const SizedBox(width: 6),
-                                                        InkWell(
-                                                          onTap: () => setModalState(() => previousNoteText = null),
-                                                          child: Padding(
-                                                            padding: const EdgeInsets.all(2),
-                                                            child: Icon(
-                                                              Icons.close_rounded,
-                                                              size: 14,
-                                                              color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  )
-                                                // Botão de Formatação com IA (visível quando não há aviso ativo)
-                                                : Material(
-                                                    color: Colors.transparent,
-                                                    child: InkWell(
-                                                      onTap: (isSaving || isFormattingWithAi)
-                                                          ? null
-                                                          : () async {
-                                                              final raw = contentCtrl.text.trim();
-                                                              if (raw.isEmpty) {
-                                                                return;
-                                                              }
+                            Expanded(flex: 3, child: buildTitleField()),
+                            const SizedBox(width: 12),
+                            Expanded(flex: 2, child: buildTagsField()),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
 
-                                                              final originalText = contentCtrl.text;
-                                                              setModalState(() {
-                                                                isFormattingWithAi = true;
-                                                                previousNoteText = null;
-                                                              });
-                                                              try {
-                                                                final formatted = await GeminiService.formatStudyNote(
-                                                                  rawText: raw,
-                                                                  topicOrSubject: notebook.subject,
-                                                                );
-                                                                if (formatted.trim().isNotEmpty) {
-                                                                  contentCtrl.text = formatted.trim();
-                                                                  setModalState(() {
-                                                                    previousNoteText = originalText;
-                                                                  });
-                                                                }
-                                                              } catch (e) {
-                                                                debugPrint('Erro ao formatar com IA: $e');
-                                                              } finally {
-                                                                setModalState(() => isFormattingWithAi = false);
-                                                              }
-                                                            },
-                                                      borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                                                      child: Container(
-                                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                                        decoration: BoxDecoration(
-                                                          color: isFormattingWithAi
-                                                              ? AsterTheme.primary(context).withValues(alpha: 0.2)
-                                                              : (isDark ? const Color(0xFF26204E) : const Color(0xFFF3F0FF)),
-                                                          borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                                                          border: Border.all(
-                                                            color: isDark ? AsterTheme.primary(context) : AsterTheme.primary(context).withValues(alpha: 0.7),
-                                                          ),
-                                                          boxShadow: [
-                                                            BoxShadow(
-                                                              color: AsterTheme.primary(context).withValues(alpha: 0.15),
-                                                              blurRadius: 4,
-                                                              offset: const Offset(0, 1),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                        child: Row(
-                                                          mainAxisSize: MainAxisSize.min,
-                                                          children: [
-                                                            if (isFormattingWithAi) ...[
-                                                              SizedBox(
-                                                                width: 12,
-                                                                height: 12,
-                                                                child: CircularProgressIndicator(strokeWidth: 2, color: AsterTheme.primary(context)),
-                                                              ),
-                                                              const SizedBox(width: 6),
-                                                              Text(
-                                                                dialogCtx.tr('Formatando...'),
-                                                                style: GoogleFonts.manrope(fontSize: 10.5, fontWeight: FontWeight.w700, color: AsterTheme.primary(context)),
-                                                              ),
-                                                            ] else ...[
-                                                              Icon(Icons.auto_awesome_rounded, size: 12, color: AsterTheme.primary(context)),
-                                                              const SizedBox(width: 5),
-                                                              Text(
-                                                                dialogCtx.tr('Corrigir Formatação com IA ✨'),
-                                                                style: GoogleFonts.manrope(fontSize: 10.5, fontWeight: FontWeight.w700, color: AsterTheme.primary(context)),
-                                                              ),
-                                                            ],
-                                                          ],
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                        // Conteúdo (Editor Markdown) + Painel Lateral
+                        Expanded(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(flex: 5, child: buildContentEditor(expand: true)),
+                              const SizedBox(width: 16),
+                              Expanded(flex: 4, child: buildLinksPanel(expand: true)),
+                            ],
+                          ),
+                        ),
+                      ],
+                      SizedBox(height: isMobile ? 12 : 16),
+
+                      // Rodapé do Modal
+                      if (isMobile)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: reviewToggle,
                             ),
-                            const SizedBox(width: 16),
-
-                            // Painel Lateral: Adicionar Links e Imagens
-                            Expanded(
-                              flex: 4,
-                              child: Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
-                                  borderRadius: BorderRadius.circular(AsterConstants.radiusMedium),
-                                  border: Border.all(
-                                    color: isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset,
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                TextButton(
+                                  onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
+                                  child: Text(dialogCtx.tr('Cancelar')),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    icon: isSaving
+                                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                        : const Icon(Icons.save_rounded, size: 18),
+                                    label: Text(
+                                      isSaving
+                                          ? dialogCtx.tr('Salvando...')
+                                          : dialogCtx.tr('Salvar Anotação 💾'),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AsterTheme.primary(context),
+                                      foregroundColor: AsterTheme.onPrimary(context),
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                    ),
+                                    onPressed: isSaving ? null : handleSave,
                                   ),
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      dialogCtx.tr('LINKS & IMAGENS ANEXADAS 🖼️'),
-                                      style: GoogleFonts.manrope(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.6,
-                                        color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      dialogCtx.tr('Adicione URLs de sites de estudo ou links de imagens para renderização visual automática na anotação.'),
-                                      style: GoogleFonts.manrope(
-                                        fontSize: 11,
-                                        color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-
-                                    // Formulário rápido para adicionar novo Link / Imagem
-                                    Container(
-                                      padding: const EdgeInsets.all(10),
-                                      decoration: BoxDecoration(
-                                        color: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Column(
-                                        children: [
-                                          Row(
-                                            children: [
-                                              SoftClayChoiceChip(
-                                                label: dialogCtx.tr('Imagem 🖼️'),
-                                                icon: Icons.image_rounded,
-                                                selected: isImageToggle,
-                                                compact: true,
-                                                onTap: () => setModalState(() => isImageToggle = true),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              SoftClayChoiceChip(
-                                                label: dialogCtx.tr('Link Web 🔗'),
-                                                icon: Icons.link_rounded,
-                                                selected: !isImageToggle,
-                                                compact: true,
-                                                onTap: () => setModalState(() => isImageToggle = false),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 8),
-                                          TextField(
-                                            controller: newUrlCtrl,
-                                            decoration: InputDecoration(
-                                              hintText: isImageToggle ? 'https://.../diagrama.png' : 'https://exemplo.com/artigo',
-                                              prefixIcon: Icon(isImageToggle ? Icons.image_rounded : Icons.link_rounded, size: 16),
-                                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                            ),
-                                            onChanged: (_) => setModalState(() {}),
-                                          ),
-                                          const SizedBox(height: 6),
-                                          TextField(
-                                            controller: newTitleCtrl,
-                                            decoration: InputDecoration(
-                                              hintText: isImageToggle
-                                                  ? dialogCtx.tr('Legenda da imagem (opcional)')
-                                                  : dialogCtx.tr('Título do link de referência'),
-                                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 8),
-
-                                          // Prévia ao vivo da imagem se digitada!
-                                          if (isImageToggle && newUrlCtrl.text.trim().startsWith('http')) ...[
-                                            ClipRRect(
-                                              borderRadius: BorderRadius.circular(8),
-                                              child: Image.network(
-                                                newUrlCtrl.text.trim(),
-                                                height: 90,
-                                                width: double.infinity,
-                                                fit: BoxFit.cover,
-                                                errorBuilder: (ctx, err, stack) => Container(
-                                                  height: 60,
-                                                  alignment: Alignment.center,
-                                                  color: AsterConstants.coral.withValues(alpha: 0.1),
-                                                  child: Text(
-                                                    ctx.tr('URL de imagem inválida ou inacessível'),
-                                                    style: GoogleFonts.manrope(fontSize: 10, color: AsterConstants.coral),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(height: 8),
-                                          ],
-
-                                          SizedBox(
-                                            width: double.infinity,
-                                            child: ElevatedButton.icon(
-                                              icon: const Icon(Icons.add_rounded, size: 16),
-                                              label: Text(isImageToggle ? dialogCtx.tr('Adicionar Imagem') : dialogCtx.tr('Adicionar Link')),
-                                              style: ElevatedButton.styleFrom(
-                                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                                backgroundColor: AsterTheme.primary(context),
-                                                foregroundColor: Colors.white,
-                                              ),
-                                              onPressed: () {
-                                                final url = newUrlCtrl.text.trim();
-                                                if (url.isEmpty || !url.startsWith('http')) {
-                                                  ScaffoldMessenger.of(context).showSnackBar(
-                                                    SnackBar(
-                                                      content: Text(NoesisL10n.tr('Por favor, informe uma URL válida iniciando com http:// ou https://')),
-                                                    ),
-                                                  );
-                                                  return;
-                                                }
-
-                                                final title = newTitleCtrl.text.trim().isNotEmpty
-                                                    ? newTitleCtrl.text.trim()
-                                                    : (isImageToggle ? NoesisL10n.tr('Imagem de Estudo') : url);
-
-                                                setModalState(() {
-                                                  draftLinks.add(
-                                                    StudyLink(
-                                                      id: 'link-${DateTime.now().millisecondsSinceEpoch}',
-                                                      url: url,
-                                                      title: title,
-                                                      isImage: isImageToggle,
-                                                    ),
-                                                  );
-                                                  newUrlCtrl.clear();
-                                                  newTitleCtrl.clear();
-                                                });
-                                              },
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-
-                                    // Lista de links já adicionados
-                                    Expanded(
-                                      child: draftLinks.isEmpty
-                                          ? Center(
-                                              child: Text(
-                                                dialogCtx.tr('Nenhum link ou imagem adicionado ainda.'),
-                                                style: GoogleFonts.manrope(
-                                                  fontSize: 11,
-                                                  color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-                                                ),
-                                              ),
-                                            )
-                                          : ListView.separated(
-                                              itemCount: draftLinks.length,
-                                              separatorBuilder: (ctx, idx) => const SizedBox(height: 6),
-                                              itemBuilder: (ctx, idx) {
-                                                final link = draftLinks[idx];
-                                                return Container(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                                                  decoration: BoxDecoration(
-                                                    color: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
-                                                    borderRadius: BorderRadius.circular(8),
-                                                    border: Border.all(
-                                                      color: isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset,
-                                                    ),
-                                                  ),
-                                                  child: Row(
-                                                    children: [
-                                                      Icon(
-                                                        link.isImage ? Icons.image_rounded : Icons.link_rounded,
-                                                        size: 16,
-                                                        color: link.isImage ? AsterConstants.menta : AsterTheme.primary(context),
-                                                      ),
-                                                      const SizedBox(width: 8),
-                                                      Expanded(
-                                                        child: Column(
-                                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                                          children: [
-                                                            Text(
-                                                              link.title,
-                                                              maxLines: 1,
-                                                              overflow: TextOverflow.ellipsis,
-                                                              style: GoogleFonts.manrope(
-                                                                fontSize: 11,
-                                                                fontWeight: FontWeight.w700,
-                                                                color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
-                                                              ),
-                                                            ),
-                                                            Text(
-                                                              link.url,
-                                                              maxLines: 1,
-                                                              overflow: TextOverflow.ellipsis,
-                                                              style: GoogleFonts.manrope(
-                                                                fontSize: 9.5,
-                                                                color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ),
-                                                      IconButton(
-                                                        icon: const Icon(Icons.close_rounded, size: 14, color: AsterConstants.coral),
-                                                        padding: EdgeInsets.zero,
-                                                        constraints: const BoxConstraints(),
-                                                        onPressed: () {
-                                                          setModalState(() => draftLinks.removeAt(idx));
-                                                        },
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                    ),
-                                  ],
-                                ),
+                              ],
+                            ),
+                          ],
+                        )
+                      else
+                        Row(
+                          children: [
+                            reviewToggle,
+                            const Spacer(),
+                            TextButton(
+                              onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
+                              child: Text(dialogCtx.tr('Cancelar')),
+                            ),
+                            const SizedBox(width: 12),
+                            ElevatedButton.icon(
+                              icon: isSaving
+                                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                  : const Icon(Icons.save_rounded, size: 18),
+                              label: Text(
+                                isSaving
+                                    ? dialogCtx.tr('Salvando...')
+                                    : dialogCtx.tr('Salvar Anotação 💾'),
                               ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AsterTheme.primary(context),
+                                foregroundColor: AsterTheme.onPrimary(context),
+                                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                              ),
+                              onPressed: isSaving ? null : handleSave,
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Rodapé do Modal
-                      Row(
-                        children: [
-                          InkWell(
-                            borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                            onTap: () => setModalState(() => draftNeedsReview = !draftNeedsReview),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: draftNeedsReview
-                                    ? AsterConstants.ambar.withValues(alpha: 0.16)
-                                    : (isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt),
-                                borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                                border: Border.all(
-                                  color: draftNeedsReview
-                                      ? AsterConstants.ambar
-                                      : (isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    draftNeedsReview ? Icons.bookmark_rounded : Icons.bookmark_add_outlined,
-                                    size: 16,
-                                    color: draftNeedsReview ? AsterConstants.ambar : AsterTheme.primary(context),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    draftNeedsReview
-                                        ? dialogCtx.tr('Marcada para revisão')
-                                        : dialogCtx.tr('Marcar para revisar'),
-                                    style: GoogleFonts.manrope(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: draftNeedsReview
-                                          ? AsterConstants.ambar
-                                          : (isDark ? AsterConstants.textLight : AsterConstants.textDark),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          TextButton(
-                            onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
-                            child: Text(dialogCtx.tr('Cancelar')),
-                          ),
-                          const SizedBox(width: 12),
-                          ElevatedButton.icon(
-                            icon: isSaving
-                                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                : const Icon(Icons.save_rounded, size: 18),
-                            label: Text(
-                              isSaving
-                                  ? dialogCtx.tr('Salvando...')
-                                  : dialogCtx.tr('Salvar Anotação 💾'),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AsterTheme.primary(context),
-                              foregroundColor: AsterTheme.onPrimary(context),
-                              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                            ),
-                            onPressed: isSaving
-                                ? null
-                                : () async {
-                                    final title = titleCtrl.text.trim();
-                                    final content = contentCtrl.text.trim();
-                                    if (title.isEmpty) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text(NoesisL10n.tr('Por favor, informe o título da anotação.'))),
-                                      );
-                                      return;
-                                    }
-
-                                    setModalState(() => isSaving = true);
-
-                                    final parsedTags = tagsCtrl.text
-                                        .split(',')
-                                        .map((t) => t.trim())
-                                        .where((t) => t.isNotEmpty)
-                                        .toList();
-
-                                    final updatedNote = StudyNote(
-                                      id: note?.id ?? 'note-${DateTime.now().millisecondsSinceEpoch}',
-                                      notebookId: notebook.id,
-                                      title: title,
-                                      content: content,
-                                      links: draftLinks,
-                                      tags: parsedTags.isNotEmpty ? parsedTags : [notebook.subject],
-                                      needsReview: draftNeedsReview,
-                                      lastReviewedAt: note?.lastReviewedAt,
-                                      reviewCount: note?.reviewCount ?? 0,
-                                      createdAt: note?.createdAt ?? DateTime.now(),
-                                    );
-
-                                    final scope = widget.groupScope;
-                                    if (scope != null) {
-                                      await StudyGroupsService.instance.saveGroupNote(
-                                        scope.groupId,
-                                        notebook.id,
-                                        updatedNote,
-                                      );
-                                    } else {
-                                      await SupabaseService.saveNote(notebook.id, updatedNote);
-                                    }
-
-                                    if (dialogCtx.mounted) {
-                                      Navigator.pop(dialogCtx);
-                                    }
-                                    if (!mounted) return;
-                                    await _loadNotebooks();
-                                    if (!mounted) return;
-
-                                    setState(() {
-                                      _selectedNote = updatedNote;
-                                    });
-
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          NoesisL10n.tr('Anotação "{title}" salva com sucesso! 🎉', {'title': title}),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                          ),
-                        ],
-                      ),
                     ],
                   ),
                 ),
@@ -1314,15 +1411,10 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
           nb.subject.toLowerCase().contains(query) ||
           nb.description.toLowerCase().contains(query) ||
           nb.notes.any((n) {
-            final dateShort = DateFormat('dd/MM').format(n.updatedAt);
-            final dateFull = DateFormat('dd/MM/yyyy').format(n.updatedAt);
-            final month = _monthNamePt(n.updatedAt.month);
             return n.title.toLowerCase().contains(query) ||
                 n.content.toLowerCase().contains(query) ||
                 n.tags.any((t) => t.toLowerCase().contains(query.replaceAll('#', ''))) ||
-                dateShort.contains(query) ||
-                dateFull.contains(query) ||
-                month.contains(query);
+                _matchesNoteDate(n.updatedAt, query);
           });
 
       final matchesSubject = _selectedSubjectFilter == 'Todos' || nb.subject == _selectedSubjectFilter;
@@ -2191,13 +2283,22 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
                   .compareTo(b.note.lastReviewedAt ?? b.note.updatedAt);
             });
 
+            final isMobile = MediaQuery.of(dialogCtx).size.width < 700;
+
             return Dialog(
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 12 : 40,
+                vertical: isMobile ? 16 : 24,
+              ),
               backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680, maxHeight: 700),
+                constraints: BoxConstraints(
+                  maxWidth: 680,
+                  maxHeight: MediaQuery.of(dialogCtx).size.height * (isMobile ? 0.90 : 0.85),
+                ),
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: EdgeInsets.all(isMobile ? 16 : 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
@@ -2562,6 +2663,22 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
     }
   }
 
+  bool _matchesNoteDate(DateTime dt, String query) {
+    if (DateFormat('dd/MM').format(dt).contains(query) ||
+        DateFormat('dd/MM/yyyy').format(dt).contains(query) ||
+        _monthNamePt(dt.month).contains(query)) {
+      return true;
+    }
+    try {
+      final intlLoc = NoesisLocaleService.intlLocale;
+      return DateFormat.Md(intlLoc).format(dt).toLowerCase().contains(query) ||
+          DateFormat.yMd(intlLoc).format(dt).toLowerCase().contains(query) ||
+          DateFormat.MMMd(intlLoc).format(dt).toLowerCase().contains(query);
+    } catch (_) {
+      return false;
+    }
+  }
+
   // ----------------------------------------------------
   // 2. VISÃO INTERNA DO CADERNO (ANOTAÇÕES, LINKS & IMAGENS)
   // ----------------------------------------------------
@@ -2584,11 +2701,8 @@ class _NotebooksScreenState extends State<NotebooksScreen> {
         final titleMatch = n.title.toLowerCase().contains(query);
         final contentMatch = n.content.toLowerCase().contains(query);
         final tagMatch = n.tags.any((t) => t.toLowerCase().contains(query.replaceAll('#', '')));
-        final dateShortMatch = DateFormat('dd/MM').format(n.updatedAt).contains(query);
-        final dateFullMatch = DateFormat('dd/MM/yyyy').format(n.updatedAt).contains(query);
-        final monthName = _monthNamePt(n.updatedAt.month);
-        final monthMatch = monthName.contains(query);
-        if (!titleMatch && !contentMatch && !tagMatch && !dateShortMatch && !dateFullMatch && !monthMatch) {
+        final dateMatch = _matchesNoteDate(n.updatedAt, query);
+        if (!titleMatch && !contentMatch && !tagMatch && !dateMatch) {
           return false;
         }
       }

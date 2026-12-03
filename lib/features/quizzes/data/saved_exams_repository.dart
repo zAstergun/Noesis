@@ -217,7 +217,12 @@ class SavedExamAttempt {
       title: title,
       subject: subject,
       topic: topic,
-      difficulty: (row['difficulty'] ?? 'Médio / Prático').toString(),
+      difficulty: () {
+        final rawDiff = row['difficulty']?.toString().trim();
+        return (rawDiff != null && rawDiff.isNotEmpty)
+            ? rawDiff
+            : NoesisL10n.tr('Médio / Prático');
+      }(),
       createdAt: DateTime.tryParse(
             (row['completed_at'] ?? row['created_at'] ?? '').toString(),
           ) ??

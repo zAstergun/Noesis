@@ -819,18 +819,21 @@ class GeminiService {
     String? examModelName,
     String? examBlueprintText,
     int numberOfQuestions = 5,
-    String difficulty = 'médio/avançado',
+    String? difficulty,
     void Function(int generated, int total)? onProgress,
   }) async {
     final key = apiKey?.trim() ?? '';
     final safeTotal = numberOfQuestions.clamp(1, quizMaxQuestions);
+    final resolvedDifficulty = (difficulty != null && difficulty.trim().isNotEmpty)
+        ? difficulty
+        : NoesisL10n.tr('médio/avançado');
 
     if (provider != 'custom' && key.isEmpty) {
       final local = _generateAutonomousQuiz(
         subject,
         topic,
         safeTotal,
-        difficulty,
+        resolvedDifficulty,
         examModelName: examModelName,
       );
       onProgress?.call(local.length, safeTotal);
@@ -857,7 +860,7 @@ class GeminiService {
         totalTarget: safeTotal,
         startNumber: accumulated.length + 1,
         batchIndex: batchIndex,
-        difficulty: difficulty,
+        difficulty: resolvedDifficulty,
         referenceDocumentText: referenceDocumentText,
         examModelName: examModelName,
         examBlueprintText: examBlueprintText,
@@ -1441,12 +1444,17 @@ class GeminiService {
     );
 
     String text = '';
+    final jsonArraySysInst = NoesisL10n.tr(
+      'Retorne estritamente um array JSON válido (respeitando o idioma solicitado no prompt: {aiLang}).',
+      {'aiLang': aiLang},
+    );
 
     if (provider == 'google') {
       try {
         final generModel = GenerativeModel(
           model: cleanModel,
           apiKey: key,
+          systemInstruction: Content.system(jsonArraySysInst),
           generationConfig: GenerationConfig(
             temperature: 0.35,
             maxOutputTokens: 8192,
@@ -1464,7 +1472,7 @@ class GeminiService {
       if (text.trim().isEmpty) {
         text = await _executeGoogleRest(
           prompt: prompt,
-          systemInstruction: 'Retorne estritamente um array JSON válido.',
+          systemInstruction: jsonArraySysInst,
           timeoutSeconds: 75,
           jsonMode: true,
           allowModelFallback: true,
@@ -1473,7 +1481,7 @@ class GeminiService {
     } else {
       text = await _executeRawPrompt(
         prompt: prompt,
-        systemInstruction: 'Retorne estritamente um array JSON válido.',
+        systemInstruction: jsonArraySysInst,
         timeoutSeconds: 75,
       );
     }
@@ -1497,11 +1505,14 @@ class GeminiService {
     required String subject,
     required String topic,
     int count = 6,
-    String difficulty = 'Médio / Prático',
+    String? difficulty,
     String? contextNotes,
   }) async {
     final key = apiKey?.trim() ?? '';
     final cleanModel = normalizeModel(provider, model);
+    final resolvedDifficulty = (difficulty != null && difficulty.trim().isNotEmpty)
+        ? difficulty
+        : NoesisL10n.tr('Médio / Prático');
 
     final aiLang = NoesisLocaleService.activeAiLanguageName;
     final refBlock = contextNotes != null && contextNotes.isNotEmpty
@@ -1531,22 +1542,27 @@ class GeminiService {
         'aiLang': aiLang,
         'subject': subject,
         'topic': topic,
-        'difficulty': difficulty,
+        'difficulty': resolvedDifficulty,
         'ref': refBlock,
       },
     );
 
     if (provider != 'custom' && key.isEmpty) {
-      return _generateAutonomousFlashcards(subject, topic, count, difficulty);
+      return _generateAutonomousFlashcards(subject, topic, count, resolvedDifficulty);
     }
 
     String text = '';
+    final jsonArraySysInst = NoesisL10n.tr(
+      'Retorne estritamente um array JSON válido (respeitando o idioma solicitado no prompt: {aiLang}).',
+      {'aiLang': aiLang},
+    );
 
     if (provider == 'google') {
       try {
         final generModel = GenerativeModel(
           model: cleanModel,
           apiKey: key,
+          systemInstruction: Content.system(jsonArraySysInst),
           generationConfig: GenerationConfig(
             temperature: 0.3,
             responseMimeType: 'application/json',
@@ -1555,21 +1571,28 @@ class GeminiService {
         final response = await generModel.generateContent([Content.text(prompt)]);
         text = response.text ?? '';
       } catch (_) {
-        text = await _executeGoogleRest(prompt: prompt, systemInstruction: 'Retorne estritamente um array JSON válido.');
+        text = '';
+      }
+      if (text.trim().isEmpty) {
+        text = await _executeGoogleRest(
+          prompt: prompt,
+          systemInstruction: jsonArraySysInst,
+          jsonMode: true,
+        );
       }
     } else {
-      text = await _executeRawPrompt(prompt: prompt, systemInstruction: 'Retorne estritamente um array JSON válido.');
+      text = await _executeRawPrompt(prompt: prompt, systemInstruction: jsonArraySysInst);
     }
 
     if (text.isEmpty) {
-      return _generateAutonomousFlashcards(subject, topic, count, difficulty);
+      return _generateAutonomousFlashcards(subject, topic, count, resolvedDifficulty);
     }
 
     try {
       return await compute(_parseJsonPayload, text);
     } catch (e) {
       debugPrint('Erro ao parsear JSON dos flashcards: $e \nTexto: $text');
-      return _generateAutonomousFlashcards(subject, topic, count, difficulty);
+      return _generateAutonomousFlashcards(subject, topic, count, resolvedDifficulty);
     }
   }
 
@@ -1654,11 +1677,16 @@ class GeminiService {
     );
 
     String text = '';
+    final jsonArraySysInst = NoesisL10n.tr(
+      'Retorne estritamente um array JSON válido (respeitando o idioma solicitado no prompt: {aiLang}).',
+      {'aiLang': aiLang},
+    );
     if (provider == 'google') {
       try {
         final generModel = GenerativeModel(
           model: cleanModel,
           apiKey: key,
+          systemInstruction: Content.system(jsonArraySysInst),
           generationConfig: GenerationConfig(
             temperature: 0.2,
             responseMimeType: 'application/json',
@@ -1667,10 +1695,17 @@ class GeminiService {
         final response = await generModel.generateContent([Content.text(prompt)]);
         text = response.text ?? '';
       } catch (_) {
-        text = await _executeGoogleRest(prompt: prompt, systemInstruction: 'Retorne estritamente um array JSON válido.');
+        text = '';
+      }
+      if (text.trim().isEmpty) {
+        text = await _executeGoogleRest(
+          prompt: prompt,
+          systemInstruction: jsonArraySysInst,
+          jsonMode: true,
+        );
       }
     } else {
-      text = await _executeRawPrompt(prompt: prompt, systemInstruction: 'Retorne estritamente um array JSON válido.');
+      text = await _executeRawPrompt(prompt: prompt, systemInstruction: jsonArraySysInst);
     }
 
     if (text.isEmpty) {
@@ -1689,7 +1724,7 @@ class GeminiService {
 
       for (int i = 0; i < parsed.length; i++) {
         final item = parsed[i];
-        final title = (item['title'] as String?)?.trim() ?? '$baseTitle · Parte ${i + 1}';
+        final title = (item['title'] as String?)?.trim() ?? '';
         final subject = (item['subject'] as String?)?.trim() ?? baseSubject;
         final description = (item['description'] as String?)?.trim() ?? NoesisL10n.tr('Sub-baralho temático organizado por IA.');
         final colorHex = (item['color_hex'] as String?)?.replaceAll('#', '').trim() ?? colors[i % colors.length];
@@ -1793,7 +1828,8 @@ class GeminiService {
     List<String> themeSuffixes;
     final secKw = NoesisL10n.tr('segurança', null, 'br');
     final criptoKw = NoesisL10n.tr('criptografia', null, 'br');
-    if (AgentIntentKeywords.languageSubjectMarkers.any((k) => lowerTitle.contains(k) || lowerSubject.contains(k))) {
+    if (AgentIntentKeywords.matchesAny(lowerTitle, AgentIntentKeywords.languageSubjectMarkers) ||
+        AgentIntentKeywords.matchesAny(lowerSubject, AgentIntentKeywords.languageSubjectMarkers)) {
       themeSuffixes = [
         NoesisL10n.tr('Fundamentos & Estruturas Básicas'),
         NoesisL10n.tr('Tempos Verbais & Construções'),
@@ -2091,7 +2127,7 @@ class GeminiService {
     required String subject,
     required String topic,
     required int count,
-    String difficulty = 'Médio / Prático',
+    String? difficulty,
   }) =>
       generateFlashcards(
         subject: subject,
@@ -2506,12 +2542,7 @@ class GeminiService {
     // 0. Revisar / Analisar Anexos ou Itens da Conta
     if (attachmentContext != null &&
         attachmentContext.trim().isNotEmpty &&
-        (lower.contains('revis') ||
-            lower.contains('analis') ||
-            lower.contains('resum') ||
-            lower.contains('o que') ||
-            lower.contains('expli') ||
-            lower.contains('corr'))) {
+        AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.attachmentReviewVerbs)) {
       final preview = attachmentContext.trim();
       final snippet = preview.length > 1400 ? '${preview.substring(0, 1400)}...' : preview;
       final reply = NoesisL10n.tr(
@@ -2522,8 +2553,8 @@ class GeminiService {
     }
 
     // 0.5. Ler / Listar / Inspecionar dados reais da conta
-    if (AgentIntentKeywords.inspectAccountQueries.any(lower.contains) &&
-        !AgentIntentKeywords.createActionVerbs.any(lower.contains)) {
+    if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.inspectAccountQueries) &&
+        !AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.createActionVerbs)) {
       final inspected = await NoesisAgentTools.executeTool(
         name: 'inspect_account_data',
         args: const {'scope': 'all'},
@@ -2567,10 +2598,13 @@ class GeminiService {
     }
 
     // 0.6. Meta Semanal
-    if (AgentIntentKeywords.weeklyGoalTriggers.any(lower.contains) ||
-        (AgentIntentKeywords.goalTrigger.any(lower.contains) &&
-            AgentIntentKeywords.hourTrigger.any(lower.contains))) {
-      final hourMatch = RegExp(r'(\d+)\s*h').firstMatch(lower);
+    if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.weeklyGoalTriggers) ||
+        (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.goalTrigger) &&
+            AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.hourTrigger))) {
+      final hourMatch = RegExp(
+        r'(\d+)\s*(?:h|hora|hour|heure|stunde|ora|uur|jam|giờ|時間|小时|시간|час|ساعة)',
+        caseSensitive: false,
+      ).firstMatch(lower);
       final h = hourMatch != null ? (int.tryParse(hourMatch.group(1)!) ?? 25) : 25;
       final exec = await NoesisAgentTools.executeTool(
         name: 'set_weekly_goal',
@@ -2589,17 +2623,17 @@ class GeminiService {
     }
 
     // 0.7. Remover / Excluir itens
-    if (AgentIntentKeywords.deleteTriggers.any(lower.contains)) {
+    if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.deleteTriggers)) {
       String toolName = 'delete_calendar_event';
-      if (AgentIntentKeywords.quizTokens.any(lower.contains)) {
+      if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.quizTokens)) {
         toolName = 'delete_quiz';
-      } else if (AgentIntentKeywords.notebookTokens.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.notebookTokens)) {
         toolName = 'delete_notebook_or_note';
-      } else if (AgentIntentKeywords.flashcardTokens.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.flashcardTokens)) {
         toolName = 'delete_flashcard_deck';
-      } else if (AgentIntentKeywords.roadmapTokens.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.roadmapTokens)) {
         toolName = 'delete_roadmap';
-      } else if (AgentIntentKeywords.sessionTokens.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.sessionTokens)) {
         toolName = 'delete_study_session';
       }
       final exec = await NoesisAgentTools.executeTool(
@@ -2621,8 +2655,8 @@ class GeminiService {
     }
 
     // 0.8. Criar Caderno ou Anotação
-    if (AgentIntentKeywords.notebookTokens.any(lower.contains) &&
-        AgentIntentKeywords.createNotebookVerbs.any(lower.contains)) {
+    if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.notebookTokens) &&
+        AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.createNotebookVerbs)) {
       final exec = await NoesisAgentTools.executeTool(
         name: 'create_notebook_or_note',
         args: {
@@ -2645,8 +2679,8 @@ class GeminiService {
     }
 
     // 0.9. Criar Trilha / Roadmap
-    if (AgentIntentKeywords.roadmapTokens.any(lower.contains) &&
-        AgentIntentKeywords.createRoadmapVerbs.any(lower.contains)) {
+    if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.roadmapTokens) &&
+        AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.createRoadmapVerbs)) {
       final exec = await NoesisAgentTools.executeTool(
         name: 'create_roadmap',
         args: {'subject': NoesisL10n.tr('Tecnologia & Segurança'), 'goal': message},
@@ -2664,7 +2698,7 @@ class GeminiService {
     }
 
     // 1. Criar Simulado
-    if (AgentIntentKeywords.quizTokens.any(lower.contains)) {
+    if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.quizTokens)) {
       String subject = NoesisL10n.tr('Cybersegurança & AppSec');
       String topic = 'OWASP Top 10';
       int count = 5;
@@ -2675,7 +2709,7 @@ class GeminiService {
       } else if (lower.contains('cripto') || lower.contains('crypto')) {
         subject = NoesisL10n.tr('Criptografia & PKI');
         topic = NoesisL10n.tr('Modos de Operação AES, Hashing e TLS');
-      } else if (AgentIntentKeywords.networkTokens.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.networkTokens)) {
         subject = NoesisL10n.tr('Redes & Infraestrutura');
         topic = NoesisL10n.tr('Protocolos TCP/IP, DNS e Firewall');
       } else if (lower.contains('cloud') || lower.contains('aws')) {
@@ -2683,7 +2717,10 @@ class GeminiService {
         topic = NoesisL10n.tr('AWS Security & Arquitetura de Nuvem');
       }
 
-      final matchCount = RegExp(r'(\d+)\s*(?:quest|question)').firstMatch(lower);
+      final matchCount = RegExp(
+        r'(\d+)\s*(?:quest|question|pregunt|frage|domanda|vraag|pertanyaan|câu|вопрос|سؤال|問|题|문제)',
+        caseSensitive: false,
+      ).firstMatch(lower);
       if (matchCount != null) {
         count = int.tryParse(matchCount.group(1)!) ?? 5;
       }
@@ -2723,26 +2760,31 @@ class GeminiService {
     }
 
     // 1.5. Criar Baralho de Flashcards Cognitivos
-    if (AgentIntentKeywords.flashcardTokens.any(lower.contains)) {
+    if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.flashcardTokens)) {
       String subject = NoesisL10n.tr('Criptografia & Segurança');
       String topic = NoesisL10n.tr('Conceitos e Protocolos de Criptografia');
       int count = 5;
 
-      if (AgentIntentKeywords.securityTokens.any(lower.contains)) {
+      if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.securityTokens)) {
         subject = NoesisL10n.tr('Segurança de Software');
         topic = NoesisL10n.tr('OWASP Top 10 e Mitigações');
-      } else if (AgentIntentKeywords.networkTokens.any(lower.contains) || lower.contains('tcp') || lower.contains('tls')) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.networkTokens) ||
+          lower.contains('tcp') ||
+          lower.contains('tls')) {
         subject = NoesisL10n.tr('Redes & Protocolos');
         topic = NoesisL10n.tr('Transporte TCP/UDP e Handshake TLS');
       } else if (lower.contains('cloud') || lower.contains('aws')) {
         subject = NoesisL10n.tr('Cloud Computing');
         topic = NoesisL10n.tr('AWS VPC, IAM e Resiliência');
-      } else if (AgentIntentKeywords.algoTokens.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.algoTokens)) {
         subject = NoesisL10n.tr('Ciência da Computação');
         topic = NoesisL10n.tr('Big-O, Hash Tables e Grafos');
       }
 
-      final matchCount = RegExp(r'(\d+)\s*(?:cart|card)').firstMatch(lower);
+      final matchCount = RegExp(
+        r'(\d+)\s*(?:cart|card|tarjet|kart|thẻ|карточ|بطاق|枚|张|장)',
+        caseSensitive: false,
+      ).firstMatch(lower);
       if (matchCount != null) {
         count = int.tryParse(matchCount.group(1)!) ?? 5;
       }
@@ -2802,7 +2844,7 @@ class GeminiService {
     }
 
     // 2. Agendar Evento no Calendário
-    if (AgentIntentKeywords.scheduleTriggers.any(lower.contains)) {
+    if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.scheduleTriggers)) {
       String title = NoesisL10n.tr('Revisão de Estudos');
       String category = 'review';
 
@@ -2810,10 +2852,10 @@ class GeminiService {
         title = NoesisL10n.tr('Revisão · Criptografia & PKI');
       } else if (lower.contains('owasp')) {
         title = NoesisL10n.tr('Revisão · OWASP Top 10');
-      } else if (AgentIntentKeywords.quizTokens.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.quizTokens)) {
         title = NoesisL10n.tr('Execução de Simulado');
         category = 'lab';
-      } else if (AgentIntentKeywords.examWords.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.examWords)) {
         title = NoesisL10n.tr('Prova Oficial');
         category = 'exam';
       }
@@ -2860,7 +2902,7 @@ class GeminiService {
     }
 
     // 3. Registrar Sessão de Estudo no Tracker
-    if (AgentIntentKeywords.logStudyTriggers.any(lower.contains)) {
+    if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.logStudyTriggers)) {
       String subject = NoesisL10n.tr('Criptografia');
       String topic = NoesisL10n.tr('AES-GCM & Modos de Operação');
       int minutes = 90;
@@ -2868,7 +2910,7 @@ class GeminiService {
       if (lower.contains('owasp')) {
         subject = NoesisL10n.tr('Segurança de Software');
         topic = NoesisL10n.tr('OWASP Top 10 · Mitigações de Injeção');
-      } else if (AgentIntentKeywords.networkTokens.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.networkTokens)) {
         subject = NoesisL10n.tr('Redes');
         topic = NoesisL10n.tr('Protocolos de Roteamento e Handshake TLS');
       } else if (lower.contains('cloud') || lower.contains('aws')) {
@@ -2876,15 +2918,15 @@ class GeminiService {
         topic = NoesisL10n.tr('IAM Policies & VPC Security');
       }
 
-      if (AgentIntentKeywords.durationHalfHour.any(lower.contains)) {
+      if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.durationHalfHour)) {
         minutes = 90;
-      } else if (AgentIntentKeywords.durationTwoHours.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.durationTwoHours)) {
         minutes = 120;
-      } else if (AgentIntentKeywords.durationOneHour.any(lower.contains)) {
+      } else if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.durationOneHour)) {
         minutes = 60;
-      } else if (lower.contains('45 min')) {
+      } else if (RegExp(r'45\s*(?:min|分|분|phút|мин|دقيق)').hasMatch(lower)) {
         minutes = 45;
-      } else if (lower.contains('30 min')) {
+      } else if (RegExp(r'30\s*(?:min|分|분|phút|мин|دقيق)').hasMatch(lower)) {
         minutes = 30;
       }
 
@@ -2924,7 +2966,7 @@ class GeminiService {
     }
 
     // 4. Resumo de Criptografia / Conceitos
-    if (AgentIntentKeywords.summaryTriggers.any(lower.contains)) {
+    if (AgentIntentKeywords.matchesAny(lower, AgentIntentKeywords.summaryTriggers)) {
       final reply = NoesisL10n.tr(
         'Aqui está um resumo de alto rendimento sobre os **Conceitos Fundamentais de Criptografia**:\n\n'
         '### 1. Criptografia Simétrica (Chave Secreta)\n'
@@ -3688,11 +3730,16 @@ class GeminiService {
     );
 
     String raw = '';
+    final roadmapSysInst = NoesisL10n.tr(
+      'Retorne estritamente um array JSON válido contendo 1 objeto com title e steps (idioma de saída: {aiLang}).',
+      {'aiLang': aiLang},
+    );
     if (provider == 'google') {
       try {
         final generModel = GenerativeModel(
           model: cleanModel,
           apiKey: key,
+          systemInstruction: Content.system(roadmapSysInst),
           generationConfig: GenerationConfig(
             temperature: 0.35,
             maxOutputTokens: 8192,
@@ -3709,7 +3756,7 @@ class GeminiService {
       if (raw.trim().isEmpty) {
         raw = await _executeGoogleRest(
           prompt: prompt,
-          systemInstruction: 'Retorne estritamente um array JSON válido contendo 1 objeto com title e steps.',
+          systemInstruction: roadmapSysInst,
           timeoutSeconds: 60,
           jsonMode: true,
           allowModelFallback: true,
@@ -3718,7 +3765,7 @@ class GeminiService {
     } else {
       raw = await _executeRawPrompt(
         prompt: prompt,
-        systemInstruction: 'Retorne estritamente um array JSON válido contendo 1 objeto com title e steps.',
+        systemInstruction: roadmapSysInst,
         timeoutSeconds: 60,
       );
     }

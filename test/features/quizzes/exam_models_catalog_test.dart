@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noesis/core/gemini_service.dart';
+import 'package:noesis/core/localization/noesis_locale_service.dart';
 import 'package:noesis/core/supabase_service.dart';
 import 'package:noesis/features/flashcards/models/flashcard_model.dart';
 import 'package:noesis/features/notebooks/models/notebook_model.dart';
@@ -638,5 +639,31 @@ void main() {
     expect(find.text('ENEM (INEP)'), findsOneWidget);
 
     await TestAppHarness.drainAsync(tester);
+  });
+
+  test('ExamModelsCatalog localizes localizedBadge, DELE topic, and loadBlueprint across en, de, jp, and ar', () async {
+    addTearDown(() => NoesisLocaleService.setLanguage('br'));
+
+    for (final code in ['en', 'de', 'jp', 'ar']) {
+      await NoesisLocaleService.setLanguage(code);
+
+      for (final model in ExamModelsCatalog.models) {
+        expect(model.localizedBadge.trim(), isNotEmpty, reason: '${model.id} empty badge in $code');
+        expect(model.localizedTopic.trim(), isNotEmpty, reason: '${model.id} empty topic in $code');
+        expect(model.localizedBadge, isNot(contains('1ª Fase')), reason: '${model.id} leaked PT in $code');
+        expect(model.localizedBadge, isNot(contains('Português')), reason: '${model.id} leaked PT in $code');
+        expect(model.localizedBadge, isNot(contains('N5 a N1')), reason: '${model.id} leaked PT in $code');
+        expect(model.localizedBadge, isNot(contains('120 Q · EM')), reason: '${model.id} leaked PT in $code');
+      }
+
+      final dele = ExamModelsCatalog.models.firstWhere((m) => m.id == 'dele');
+      expect(dele.localizedTopic, isNot(contains(' e EIE')));
+
+      final enem = ExamModelsCatalog.models.firstWhere((m) => m.id == 'enem');
+      final blueprint = await ExamModelsCatalog.loadBlueprint(enem);
+      expect(blueprint, isNotNull);
+      expect(blueprint, contains(enem.localizedBadge));
+      expect(blueprint, isNot(contains('90 Q / Dia · TRI')));
+    }
   });
 }

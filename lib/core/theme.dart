@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -412,6 +413,54 @@ class AsterTheme {
 
   static const String customThemeId = 'custom';
   static const String _customThemeStorageKey = 'noesis_custom_theme_v1';
+  static const String _selectedThemeStorageKey = 'noesis_selected_theme_v1';
+
+  static Future<void> _persistSelectedThemeId(String themeId) async {
+    try {
+      await local_store.writeSavedExamsRaw(
+        _selectedThemeStorageKey,
+        jsonEncode({'themeId': themeId}),
+      );
+    } catch (_) {}
+  }
+
+  /// Carrega o tema salvo localmente antes do primeiro frame do app.
+  static Future<void> ensureInitialized() async {
+    try {
+      final rawCustom = await local_store.readSavedExamsRaw(_customThemeStorageKey);
+      if (rawCustom != null && rawCustom.trim().isNotEmpty) {
+        final decoded = jsonDecode(rawCustom);
+        if (decoded is Map && decoded['colors'] is Map) {
+          customThemeColorsNotifier.value = NoesisCustomThemeColors.fromJson(
+            Map<String, dynamic>.from(decoded['colors'] as Map),
+          );
+          _compiledThemeCache.remove(customThemeId);
+        }
+      }
+    } catch (_) {}
+
+    try {
+      final rawSelected = await local_store.readSavedExamsRaw(_selectedThemeStorageKey);
+      if (rawSelected != null && rawSelected.trim().isNotEmpty) {
+        final decoded = jsonDecode(rawSelected);
+        String? savedId;
+        if (decoded is Map && decoded['themeId'] is String) {
+          savedId = decoded['themeId'] as String;
+        } else if (decoded is String) {
+          savedId = decoded;
+        }
+        if (savedId != null && savedId.isNotEmpty) {
+          final option = availableThemesWithCustom.firstWhere(
+            (t) => t.id == savedId,
+            orElse: () => availableThemes.first,
+          );
+          themeDataFor(option);
+          activeThemeIdNotifier.value = option.id;
+          setThemeMode(option.mode);
+        }
+      }
+    } catch (_) {}
+  }
 
   static final ValueNotifier<NoesisCustomThemeColors> customThemeColorsNotifier =
       ValueNotifier<NoesisCustomThemeColors>(NoesisCustomThemeColors.defaults);
@@ -460,6 +509,7 @@ class AsterTheme {
     themeDataFor(option);
     activeThemeIdNotifier.value = option.id;
     setThemeMode(option.mode);
+    unawaited(_persistSelectedThemeId(option.id));
   }
 
   static Future<void> loadCustomTheme({bool isVip = false}) async {
@@ -476,9 +526,15 @@ class AsterTheme {
             _compiledThemeCache.remove(customThemeId);
           }
           if (isVip && map['active'] == true) {
-            selectThemeOption(customThemeId);
+            final rawSelected = await local_store.readSavedExamsRaw(_selectedThemeStorageKey);
+            if (rawSelected == null || rawSelected.trim().isEmpty) {
+              selectThemeOption(customThemeId);
+            }
           }
         }
+      }
+      if (!isVip && activeThemeIdNotifier.value == customThemeId) {
+        selectThemeOption('soft_clay_nevoa');
       }
     } catch (_) {}
   }
@@ -494,6 +550,7 @@ class AsterTheme {
     if (activateIfVip || activeThemeIdNotifier.value == customThemeId) {
       activeThemeIdNotifier.value = customThemeId;
       setThemeMode(opt.mode);
+      unawaited(_persistSelectedThemeId(customThemeId));
     }
     try {
       await local_store.writeSavedExamsRaw(

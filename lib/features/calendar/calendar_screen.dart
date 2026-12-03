@@ -2499,7 +2499,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
         final raw = DateFormat.E(intlLoc).format(d).replaceAll('.', '').trim();
         return raw.isNotEmpty ? raw[0].toUpperCase() + raw.substring(1) : raw;
       } catch (_) {
-        return DateFormat.E().format(d);
+        try {
+          return DateFormat.E(intlLoc == 'en_GB' ? 'en_US' : 'en_GB').format(d);
+        } catch (_) {
+          return '';
+        }
       }
     }).toList();
 

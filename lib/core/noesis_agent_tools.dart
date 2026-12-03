@@ -1333,12 +1333,13 @@ class NoesisAgentTools {
     final lower = text.toLowerCase();
 
     DateTime targetDay = base;
-    if (NaturalDateKeywords.dayAfterTomorrowTokens.any(lower.contains)) {
+    if (NaturalDateKeywords.matchesAny(lower, NaturalDateKeywords.dayAfterTomorrowTokens)) {
       targetDay = base.add(const Duration(days: 2));
-    } else if (NaturalDateKeywords.tomorrowTokens.any(lower.contains)) {
+    } else if (NaturalDateKeywords.matchesAny(lower, NaturalDateKeywords.tomorrowTokens)) {
       targetDay = base.add(const Duration(days: 1));
-    } else if (!NaturalDateKeywords.todayTokens.any(lower.contains)) {
+    } else if (!NaturalDateKeywords.matchesAny(lower, NaturalDateKeywords.todayTokens)) {
       final dateMatch = RegExp(r'\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b').firstMatch(lower);
+      final cjkDateMatch = RegExp(r'(?:(\d{4})[年/-])?(\d{1,2})[月월]\s*(\d{1,2})[日일]').firstMatch(lower);
       if (dateMatch != null) {
         final d = int.tryParse(dateMatch.group(1)!) ?? base.day;
         final m = int.tryParse(dateMatch.group(2)!) ?? base.month;
@@ -1348,10 +1349,17 @@ class NoesisAgentTools {
           y = rawY < 100 ? 2000 + rawY : rawY;
         }
         targetDay = DateTime(y, m.clamp(1, 12), d.clamp(1, 31));
+      } else if (cjkDateMatch != null) {
+        final y = cjkDateMatch.group(1) != null
+            ? (int.tryParse(cjkDateMatch.group(1)!) ?? base.year)
+            : base.year;
+        final m = int.tryParse(cjkDateMatch.group(2)!) ?? base.month;
+        final d = int.tryParse(cjkDateMatch.group(3)!) ?? base.day;
+        targetDay = DateTime(y, m.clamp(1, 12), d.clamp(1, 31));
       } else {
         int? targetWeekday;
         for (final entry in NaturalDateKeywords.weekdayTokens.entries) {
-          if (entry.value.any(lower.contains)) {
+          if (NaturalDateKeywords.matchesAny(lower, entry.value)) {
             targetWeekday = entry.key;
             break;
           }
@@ -1371,15 +1379,16 @@ class NoesisAgentTools {
     final colonMatch = RegExp(r'\b(\d{1,2}):(\d{2})\b').firstMatch(lower);
     final amPmMatch = RegExp(r'\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b').firstMatch(lower);
     final hMatch = RegExp(r'\b(\d{1,2})\s*h(?:(\d{2}))?\b').firstMatch(lower);
+    final suffixHourMatch = RegExp(
+      r'(\d{1,2})\s*(?:時|时|点|點|시|giờ|uhr)(?:\s*(\d{1,2})\s*(?:分|분|phút)?)?',
+      caseSensitive: false,
+    ).firstMatch(lower);
     final naturalHourMatch = RegExp(
-      r'(?:às|as|para\s+as|para\s+às|at[eé]\s+as|at|a\s+las)\s*(\d{1,2})\b',
+      r'(?<![\p{L}\p{N}_])(?:às|as|para\s+as|para\s+às|at[eé]\s+as|at|a\s+las|à|alle|om|um|lúc|jam|pukul|в|الساعة)\s*(\d{1,2})\b',
+      unicode: true,
     ).firstMatch(lower);
 
-    if (NaturalDateKeywords.noonTokens.any(lower.contains)) {
-      hour = 12;
-    } else if (NaturalDateKeywords.midnightTokens.any(lower.contains)) {
-      hour = 0;
-    } else if (amPmMatch != null) {
+    if (amPmMatch != null) {
       hour = (int.tryParse(amPmMatch.group(1)!) ?? 14).clamp(0, 23);
       minute = (int.tryParse(amPmMatch.group(2) ?? '0') ?? 0).clamp(0, 59);
       final mer = amPmMatch.group(3);
@@ -1393,11 +1402,22 @@ class NoesisAgentTools {
       if (hMatch.group(2) != null) {
         minute = (int.tryParse(hMatch.group(2)!) ?? 0).clamp(0, 59);
       }
+    } else if (suffixHourMatch != null) {
+      hour = (int.tryParse(suffixHourMatch.group(1)!) ?? 14).clamp(0, 23);
+      if (suffixHourMatch.group(2) != null) {
+        minute = (int.tryParse(suffixHourMatch.group(2)!) ?? 0).clamp(0, 59);
+      }
     } else if (naturalHourMatch != null) {
       hour = (int.tryParse(naturalHourMatch.group(1)!) ?? 14).clamp(0, 23);
+    } else if (NaturalDateKeywords.matchesAny(lower, NaturalDateKeywords.noonTokens)) {
+      hour = 12;
+    } else if (NaturalDateKeywords.matchesAny(lower, NaturalDateKeywords.midnightTokens)) {
+      hour = 0;
     }
 
-    if (NaturalDateKeywords.afternoonNightTokens.any(lower.contains) && hour >= 1 && hour < 12) {
+    if (NaturalDateKeywords.matchesAny(lower, NaturalDateKeywords.afternoonNightTokens) &&
+        hour >= 1 &&
+        hour < 12) {
       hour += 12;
     }
 
@@ -1701,7 +1721,10 @@ class NoesisAgentTools {
         final title = (args['title'] ?? NoesisL10n.tr('Simulado Noesis')).toString().trim();
         final subject = (args['subject'] ?? NoesisL10n.tr('Tecnologia')).toString().trim();
         final count = ((args['num_questions'] as num?)?.toInt() ?? 5).clamp(1, 200);
-        final diff = (args['difficulty'] ?? 'Médio / Prático').toString();
+        final rawDiff = args['difficulty']?.toString().trim();
+        final diff = (rawDiff != null && rawDiff.isNotEmpty)
+            ? rawDiff
+            : NoesisL10n.tr('Médio / Prático');
         final questions = await generateQuiz(
           subject: subject,
           topic: title,
@@ -2231,22 +2254,28 @@ class NoesisAgentTools {
     final lowerUser = userMessage.toLowerCase().trim();
     final lowerReply = aiReply.toLowerCase();
 
-    final replyClaimsAction = NaturalDateKeywords.replyClaimTokens.any(lowerReply.contains);
+    final replyClaimsAction = NaturalDateKeywords.matchesAny(
+      lowerReply,
+      NaturalDateKeywords.replyClaimTokens,
+    );
 
     final userAsksCalendarCreate =
-        NaturalDateKeywords.calendarNouns.any(lowerUser.contains) &&
-            NaturalDateKeywords.calendarVerbs.any(lowerUser.contains);
+        NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.calendarNouns) &&
+            NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.calendarVerbs);
 
-    if (userAsksCalendarCreate && !NaturalDateKeywords.excludeVerbs.any(lowerUser.contains)) {
+    if (userAsksCalendarCreate &&
+        !NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.excludeVerbs)) {
       final startTime = parseNaturalDateTime(userMessage);
-      final category = NaturalDateKeywords.examKeywords.any(lowerUser.contains)
+      final category = NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.examKeywords)
           ? 'exam'
-          : (NaturalDateKeywords.reviewKeywords.any(lowerUser.contains)
+          : (NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.reviewKeywords)
               ? 'review'
-              : (NaturalDateKeywords.quizKeywords.any(lowerUser.contains) ? 'lab' : 'study'));
-      final title = NaturalDateKeywords.examKeywords.any(lowerUser.contains)
+              : (NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.quizKeywords)
+                  ? 'lab'
+                  : 'study'));
+      final title = NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.examKeywords)
           ? NoesisL10n.tr('Prova')
-          : (NaturalDateKeywords.reviewKeywords.any(lowerUser.contains)
+          : (NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.reviewKeywords)
               ? NoesisL10n.tr('Revisão de Estudos')
               : NoesisL10n.tr('Bloco de Estudos'));
       return executeTool(
@@ -2267,8 +2296,8 @@ class NoesisAgentTools {
     }
 
     if (replyClaimsAction &&
-        NaturalDateKeywords.sessionKeywords.any(lowerUser.contains) &&
-        !NaturalDateKeywords.excludeVerbs.any(lowerUser.contains)) {
+        NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.sessionKeywords) &&
+        !NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.excludeVerbs)) {
       return executeTool(
         name: 'log_study_session',
         args: {
@@ -2284,8 +2313,12 @@ class NoesisAgentTools {
       );
     }
 
-    if (replyClaimsAction && NaturalDateKeywords.weeklyGoalKeywords.any(lowerUser.contains)) {
-      final hourMatch = RegExp(r'(\d+)\s*h').firstMatch(lowerUser);
+    if (replyClaimsAction &&
+        NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.weeklyGoalKeywords)) {
+      final hourMatch = RegExp(
+        r'(\d+)\s*(?:h|hora|hour|heure|stunde|ora|uur|jam|giờ|時間|小时|시간|час|ساعة)',
+        caseSensitive: false,
+      ).firstMatch(lowerUser);
       if (hourMatch != null) {
         final h = int.tryParse(hourMatch.group(1)!) ?? 25;
         return executeTool(
@@ -2300,9 +2333,16 @@ class NoesisAgentTools {
       }
     }
 
-    if (replyClaimsAction && NaturalDateKeywords.dailyGoalKeywords.any(lowerUser.contains)) {
-      final hourMatch = RegExp(r'(\d+)\s*h').firstMatch(lowerUser);
-      final minMatch = RegExp(r'(\d+)\s*m(?:in)?').firstMatch(lowerUser);
+    if (replyClaimsAction &&
+        NaturalDateKeywords.matchesAny(lowerUser, NaturalDateKeywords.dailyGoalKeywords)) {
+      final hourMatch = RegExp(
+        r'(\d+)\s*(?:h|hora|hour|heure|stunde|ora|uur|jam|giờ|時間|小时|시간|час|ساعة)',
+        caseSensitive: false,
+      ).firstMatch(lowerUser);
+      final minMatch = RegExp(
+        r'(\d+)\s*(?:m(?:in)?|分|분|phút|мин|دقيق)',
+        caseSensitive: false,
+      ).firstMatch(lowerUser);
       if (hourMatch != null || minMatch != null) {
         final h = hourMatch != null ? (int.tryParse(hourMatch.group(1)!) ?? 0) : 0;
         final m = minMatch != null ? (int.tryParse(minMatch.group(1)!) ?? 0) : 0;

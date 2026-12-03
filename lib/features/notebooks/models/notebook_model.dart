@@ -211,7 +211,7 @@ class StudyNote {
     return StudyNote(
       id: map['id']?.toString() ?? 'note-${DateTime.now().millisecondsSinceEpoch}',
       notebookId: map['notebook_id']?.toString() ?? '',
-      title: map['title']?.toString() ?? 'Sem título',
+      title: map['title']?.toString() ?? NoesisL10n.tr('Sem título'),
       content: map['content']?.toString() ?? '',
       links: map['links'] is List
           ? (map['links'] as List).map((x) => StudyLink.fromMap(Map<String, dynamic>.from(x))).toList()

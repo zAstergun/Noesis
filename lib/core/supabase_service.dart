@@ -2003,7 +2003,9 @@ class SupabaseService {
       'user_id': currentUser?.id,
       'title': title,
       'subject': subject,
-      'difficulty': difficulty ?? 'Médio / Prático',
+      'difficulty': (difficulty != null && difficulty.trim().isNotEmpty)
+          ? difficulty
+          : NoesisL10n.tr('Médio / Prático'),
       'questions_data': questionsData,
       'score_percentage': null,
       'time_spent_seconds': null,

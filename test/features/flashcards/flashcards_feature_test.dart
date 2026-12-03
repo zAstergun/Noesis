@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noesis/core/audio_service.dart';
 import 'package:noesis/core/gemini_service.dart';
+import 'package:noesis/core/localization/noesis_locale_service.dart';
 import 'package:noesis/core/supabase_service.dart';
 import 'package:noesis/core/theme.dart';
 import 'package:noesis/features/flashcards/flashcards_screen.dart';
@@ -1220,5 +1221,41 @@ void main() {
       expect(find.text('Baralho Completo! 🎉'), findsOneWidget);
       await TestAppHarness.drainAsync(tester);
     });
+
+    test('DeckFileImporter.parse localizes inferred subject and Q/A prefixes in non-Portuguese locales', () async {
+      addTearDown(() => NoesisLocaleService.setLanguage('br'));
+
+      const tsv = 'What is TLS?\tTransport Layer Security\nWhat is AES?\tSymmetric block cipher';
+      final txtParsed = DeckFileImporter.parse('security.txt', utf8.encode(tsv));
+      expect(txtParsed.parsedCards.length, equals(2));
+
+      final colBytes = _buildMinimalAnkiArchiveBytes();
+      await NoesisLocaleService.setLanguage('en');
+      final enParsed = DeckFileImporter.parse('sec.apkg', colBytes);
+      expect(enParsed.rawText, contains('Inferred subject:'));
+      expect(enParsed.rawText, contains('Q: '));
+      expect(enParsed.rawText, contains('What is TLS?'));
+      expect(enParsed.rawText, contains('A: Transport Layer Security'));
+      expect(enParsed.rawText, isNot(contains('Disciplina inferida')));
+      expect(enParsed.rawText, isNot(contains('\nP: ')));
+      expect(enParsed.rawText, isNot(contains('\nR: ')));
+
+      await NoesisLocaleService.setLanguage('de');
+      final deParsed = DeckFileImporter.parse('sec.apkg', colBytes);
+      expect(deParsed.rawText, contains('Abgeleitetes Fach:'));
+      expect(deParsed.rawText, contains('F: '));
+      expect(deParsed.rawText, contains('What is TLS?'));
+      expect(deParsed.rawText, contains('A: Transport Layer Security'));
+    });
   });
+}
+
+List<int> _buildMinimalAnkiArchiveBytes() {
+  final archive = Archive();
+  final mockAnkiContent = utf8.encode(
+    'CREATE TABLE notes (flds text);\n'
+    'INSERT INTO notes VALUES (\'What is TLS?\x1fTransport Layer Security\');\n',
+  );
+  archive.addFile(ArchiveFile('collection.anki2', mockAnkiContent.length, mockAnkiContent));
+  return ZipEncoder().encode(archive);
 }

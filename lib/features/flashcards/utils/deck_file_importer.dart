@@ -235,14 +235,17 @@ class DeckFileImporter {
       try {
         final textPreview = utf8.decode(dbBytes, allowMalformed: true);
         final ptDefaultDeck = NoesisL10n.tr('Padrão', null, 'br');
+        final activeDefaultDeck = NoesisL10n.tr('Padrão');
         final deckMatches = RegExp(r'"name":\s*"([^"]+)"').allMatches(textPreview);
         for (final m in deckMatches) {
           final n = m.group(1);
           if (n != null &&
               n != 'Default' &&
               n != ptDefaultDeck &&
+              n != activeDefaultDeck &&
               !n.startsWith('Default::') &&
-              !n.startsWith('$ptDefaultDeck::')) {
+              !n.startsWith('$ptDefaultDeck::') &&
+              !n.startsWith('$activeDefaultDeck::')) {
             detectedTitle = _cleanHtml(n.replaceAll('::', ' - ')).trim();
             break;
           }
@@ -292,8 +295,8 @@ class DeckFileImporter {
     buffer.writeln('${NoesisL10n.tr('Disciplina inferida: {subject}', {'subject': suggestedSubject})}\n');
     buffer.writeln(NoesisL10n.tr('Amostra de Flashcards do Baralho:'));
     for (int i = 0; i < cards.length && i < 30; i++) {
-      buffer.writeln('P: ${cards[i].front}');
-      buffer.writeln('R: ${cards[i].back}\n');
+      buffer.writeln(NoesisL10n.tr('P: {front}', {'front': cards[i].front}));
+      buffer.writeln('${NoesisL10n.tr('R: {back}', {'back': cards[i].back})}\n');
     }
 
     return DeckFileContent(
@@ -613,10 +616,10 @@ class DeckFileImporter {
 
   static String _inferSubject(String title, String content) {
     final combined = '$title $content'.toLowerCase();
-    if (AgentIntentKeywords.languageSubjectMarkers.any(combined.contains)) {
+    if (AgentIntentKeywords.matchesAny(combined, AgentIntentKeywords.languageSubjectMarkers)) {
       return NoesisL10n.tr('Idiomas');
     }
-    if (combined.contains('cripto') || combined.contains('pki') || combined.contains('cifra') || combined.contains('aes') || combined.contains('rsa')) {
+    if (combined.contains('cripto') || combined.contains('crypto') || combined.contains('pki') || combined.contains('cifra') || combined.contains('aes') || combined.contains('rsa')) {
       return NoesisL10n.tr('Criptografia');
     }
     if (combined.contains('owasp') || combined.contains(NoesisL10n.tr('segurança', null, 'br')) || combined.contains('security') || combined.contains('vulnerab') || combined.contains('firewall')) {
@@ -625,16 +628,16 @@ class DeckFileImporter {
     if (combined.contains('aws') || combined.contains('cloud') || combined.contains('nuvem') || combined.contains('docker') || combined.contains('kubernetes')) {
       return NoesisL10n.tr('Cloud & DevOps');
     }
-    if (combined.contains('rede') || combined.contains('tcp') || combined.contains('dns') || combined.contains('ip') || combined.contains('protocolo')) {
+    if (combined.contains('rede') || combined.contains('network') || combined.contains('tcp') || combined.contains('dns') || combined.contains('ip') || combined.contains('protocolo')) {
       return NoesisL10n.tr('Redes');
     }
-    if (combined.contains('algoritmo') || combined.contains('estrutura') || combined.contains('big-o') || combined.contains('grafo') || combined.contains('árvore')) {
+    if (combined.contains('algoritmo') || combined.contains('algorithm') || combined.contains('estrutura') || combined.contains('big-o') || combined.contains('grafo') || combined.contains('árvore')) {
       return NoesisL10n.tr('Algoritmos');
     }
     if (combined.contains('banco') || combined.contains('sql') || combined.contains('postgres') || combined.contains('database')) {
       return NoesisL10n.tr('Banco de Dados');
     }
-    if (AgentIntentKeywords.lawSubjectMarkers.any(combined.contains)) {
+    if (AgentIntentKeywords.matchesAny(combined, AgentIntentKeywords.lawSubjectMarkers)) {
       return NoesisL10n.tr('Direito');
     }
     return NoesisL10n.tr('Tecnologia');

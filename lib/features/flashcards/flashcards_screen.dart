@@ -524,16 +524,22 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
 
             final pageIndices = matchingIndices.skip(currentPage * pageSize).take(pageSize).toList();
 
+            final isMobile = MediaQuery.of(dialogCtx).size.width < 700;
+
             return Dialog(
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 12 : 40,
+                vertical: isMobile ? 16 : 24,
+              ),
               backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: 900,
-                  maxHeight: MediaQuery.of(dialogCtx).size.height * 0.88,
+                  maxHeight: MediaQuery.of(dialogCtx).size.height * (isMobile ? 0.92 : 0.88),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: EdgeInsets.all(isMobile ? 16 : 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1454,16 +1460,22 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
             final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
             final totalCards = editors.fold<int>(0, (sum, e) => sum + e.cards.length);
 
+            final isMobile = MediaQuery.of(dialogCtx).size.width < 700;
+
             return Dialog(
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 12 : 40,
+                vertical: isMobile ? 16 : 24,
+              ),
               backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: 960,
-                  maxHeight: MediaQuery.of(dialogCtx).size.height * 0.9,
+                  maxHeight: MediaQuery.of(dialogCtx).size.height * (isMobile ? 0.92 : 0.9),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: EdgeInsets.all(isMobile ? 16 : 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1484,17 +1496,19 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 8,
+                                  runSpacing: 4,
                                   children: [
                                     Text(
                                       dialogCtx.tr('Divisão de Baralhos por IA 🗂️✨'),
                                       style: GoogleFonts.manrope(
-                                        fontSize: 18,
+                                        fontSize: isMobile ? 16 : 18,
                                         fontWeight: FontWeight.w800,
                                         color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                       decoration: BoxDecoration(
@@ -3469,16 +3483,22 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
 
             final pageIndices = matchingIndices.skip(currentPage * pageSize).take(pageSize).toList();
 
+            final isMobile = MediaQuery.of(dialogCtx).size.width < 700;
+
             return Dialog(
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 12 : 40,
+                vertical: isMobile ? 16 : 24,
+              ),
               backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: 900,
-                  maxHeight: MediaQuery.of(dialogCtx).size.height * 0.90,
+                  maxHeight: MediaQuery.of(dialogCtx).size.height * (isMobile ? 0.92 : 0.90),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: EdgeInsets.all(isMobile ? 16 : 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -3529,68 +3549,121 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                       const SizedBox(height: 16),
 
                       // Informações do Baralho (Título, Matéria e Descrição)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  dialogCtx.tr('TÍTULO DO BARALHO *'),
-                                  style: GoogleFonts.manrope(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.8,
-                                    color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                TextField(
-                                  controller: titleCtrl,
-                                  enabled: !isSaving,
-                                  decoration: InputDecoration(
-                                    hintText: dialogCtx.tr('Nome do baralho...'),
-                                    fillColor: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
-                                    filled: true,
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                  ),
-                                ),
-                              ],
+                      if (isMobile) ...[
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              dialogCtx.tr('TÍTULO DO BARALHO *'),
+                              style: GoogleFonts.manrope(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.8,
+                                color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  dialogCtx.tr('MATÉRIA / DISCIPLINA'),
-                                  style: GoogleFonts.manrope(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 0.8,
-                                    color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                TextField(
-                                  controller: subjectCtrl,
-                                  enabled: !isSaving,
-                                  decoration: InputDecoration(
-                                    hintText: dialogCtx.tr('Ex: Criptografia, Inglês...'),
-                                    fillColor: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
-                                    filled: true,
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                  ),
-                                ),
-                              ],
+                            const SizedBox(height: 4),
+                            TextField(
+                              controller: titleCtrl,
+                              enabled: !isSaving,
+                              decoration: InputDecoration(
+                                hintText: dialogCtx.tr('Nome do baralho...'),
+                                fillColor: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                                filled: true,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              dialogCtx.tr('MATÉRIA / DISCIPLINA'),
+                              style: GoogleFonts.manrope(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.8,
+                                color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            TextField(
+                              controller: subjectCtrl,
+                              enabled: !isSaving,
+                              decoration: InputDecoration(
+                                hintText: dialogCtx.tr('Ex: Criptografia, Inglês...'),
+                                fillColor: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                                filled: true,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ] else
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    dialogCtx.tr('TÍTULO DO BARALHO *'),
+                                    style: GoogleFonts.manrope(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.8,
+                                      color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  TextField(
+                                    controller: titleCtrl,
+                                    enabled: !isSaving,
+                                    decoration: InputDecoration(
+                                      hintText: dialogCtx.tr('Nome do baralho...'),
+                                      fillColor: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                                      filled: true,
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 2,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    dialogCtx.tr('MATÉRIA / DISCIPLINA'),
+                                    style: GoogleFonts.manrope(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.8,
+                                      color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  TextField(
+                                    controller: subjectCtrl,
+                                    enabled: !isSaving,
+                                    decoration: InputDecoration(
+                                      hintText: dialogCtx.tr('Ex: Criptografia, Inglês...'),
+                                      fillColor: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                                      filled: true,
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       const SizedBox(height: 10),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

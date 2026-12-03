@@ -93,6 +93,7 @@ class ExamModelTemplate {
   final List<ExamSectionSlice> sections;
 
   String get localizedName => NoesisL10n.tr(name);
+  String get localizedBadge => NoesisL10n.tr(badge);
   String get localizedSubject => NoesisL10n.tr(subject);
   String get localizedTopic => NoesisL10n.tr(topic);
   String get localizedSummary => NoesisL10n.tr(summary);
@@ -430,7 +431,7 @@ class ExamModelsCatalog {
     ExamModelTemplate(
       id: 'enem',
       name: 'ENEM (INEP)',
-      badge: '90 Q / Dia · TRI',
+      badge: NoesisL10n.tr('90 Q / Dia · TRI'),
       category: ExamCategory.vestibulares,
       subject: NoesisL10n.tr('Ensino Médio · ENEM'),
       topic: NoesisL10n.tr('ENEM · Linguagens, Humanas, Natureza e Matemática (Matriz INEP)'),
@@ -451,7 +452,7 @@ class ExamModelsCatalog {
     ExamModelTemplate(
       id: 'fuvest',
       name: 'FUVEST / USP',
-      badge: '1ª Fase · 90 Q',
+      badge: NoesisL10n.tr('1ª Fase · 90 Q'),
       category: ExamCategory.vestibulares,
       subject: NoesisL10n.tr('Vestibular · FUVEST'),
       topic: NoesisL10n.tr('FUVEST USP · Analítica Interdisciplinar e Obras Literárias'),
@@ -472,7 +473,7 @@ class ExamModelsCatalog {
     ExamModelTemplate(
       id: 'unicamp',
       name: 'UNICAMP (Comvest)',
-      badge: '1ª Fase · 72 Q',
+      badge: NoesisL10n.tr('1ª Fase · 72 Q'),
       category: ExamCategory.vestibulares,
       subject: NoesisL10n.tr('Vestibular · UNICAMP'),
       topic: NoesisL10n.tr('UNICAMP Comvest · Interpretação Crítica e Exatas Contextualizadas'),
@@ -493,7 +494,7 @@ class ExamModelsCatalog {
     ExamModelTemplate(
       id: 'unesp',
       name: 'UNESP (Vunesp)',
-      badge: '1ª Fase · 90 Q',
+      badge: NoesisL10n.tr('1ª Fase · 90 Q'),
       category: ExamCategory.vestibulares,
       subject: NoesisL10n.tr('Vestibular · UNESP'),
       topic: NoesisL10n.tr('UNESP Vunesp · Conteúdo Programático e Leitura Contextualizada'),
@@ -513,7 +514,7 @@ class ExamModelsCatalog {
     ExamModelTemplate(
       id: 'ita',
       name: NoesisL10n.tr('ITA (Vestibular)'),
-      badge: '1ª Fase · 48 Q',
+      badge: NoesisL10n.tr('1ª Fase · 48 Q'),
       category: ExamCategory.vestibulares,
       subject: NoesisL10n.tr('Exatas · ITA'),
       topic: NoesisL10n.tr('ITA · Matemática, Física, Química e Linguagens de Altíssima Exigência'),
@@ -534,7 +535,7 @@ class ExamModelsCatalog {
     ExamModelTemplate(
       id: 'encceja',
       name: 'ENCCEJA (INEP)',
-      badge: '120 Q · EM',
+      badge: NoesisL10n.tr('120 Q · EM'),
       category: ExamCategory.vestibulares,
       subject: NoesisL10n.tr('Educação Básica'),
       topic: NoesisL10n.tr('ENCCEJA Ensino Médio / Fundamental (Situações Cotidianas e Cidadania)'),
@@ -576,7 +577,7 @@ class ExamModelsCatalog {
     ExamModelTemplate(
       id: 'act',
       name: 'Enhanced ACT',
-      badge: '1–36 · 4 Alt',
+      badge: NoesisL10n.tr('1–36 · 4 Alt'),
       category: ExamCategory.internacionais,
       subject: 'ACT · Admissions',
       topic: 'Enhanced ACT · English (NO CHANGE), Math, Reading & Science',
@@ -717,7 +718,7 @@ class ExamModelsCatalog {
       badge: 'B1–C1 · 36 Q',
       category: ExamCategory.idiomas,
       subject: NoesisL10n.tr('Espanhol · Cervantes'),
-      topic: 'DELE B1/B2/C1 · Comprensión de Lectura, Léxico/Subjuntivo e EIE',
+      topic: NoesisL10n.tr('DELE B1/B2/C1 · Comprensión de Lectura, Léxico/Subjuntivo e EIE'),
       summary: NoesisL10n.tr('Compreensão de leitura seguida de uso da língua (léxico/subjuntivo) em 3 opções.'),
       recommendedCount: 36,
       optionsFormat: NoesisL10n.tr('3 opções (A–C)'),
@@ -771,7 +772,7 @@ class ExamModelsCatalog {
     ExamModelTemplate(
       id: 'jlpt',
       name: NoesisL10n.tr('JLPT (Japonês)'),
-      badge: 'N5 a N1',
+      badge: NoesisL10n.tr('N5 a N1'),
       category: ExamCategory.idiomas,
       subject: NoesisL10n.tr('Japonês · JLPT'),
       topic: NoesisL10n.tr('JLPT N5–N1 · Kanji, Vocabulário, Ordenação [ ★ ], Gramática e Dokkai'),
@@ -811,7 +812,7 @@ class ExamModelsCatalog {
     ExamModelTemplate(
       id: 'celpe_bras',
       name: 'Celpe-Bras',
-      badge: 'Português · INEP',
+      badge: NoesisL10n.tr('Português · INEP'),
       category: ExamCategory.idiomas,
       subject: NoesisL10n.tr('Português · Celpe-Bras'),
       topic: NoesisL10n.tr('Celpe-Bras · Tarefas Comunicativas, Gêneros Textuais e Registro'),
@@ -1128,14 +1129,14 @@ class ExamModelsCatalog {
         '3. Craft high-quality distractors representing plausible misconceptions or ordering mistakes.\n'
         '4. Provide thorough educational explanations detailing both the right answer and why each distractor is incorrect.\n',
         {
-          'name': model.name,
-          'badge': model.badge,
-          'subject': model.subject,
-          'topic': model.topic,
-          'summary': model.summary,
+          'name': model.localizedName,
+          'badge': model.localizedBadge,
+          'subject': model.localizedSubject,
+          'topic': model.localizedTopic,
+          'summary': model.localizedSummary,
           'count': model.recommendedCount,
-          'format': model.optionsFormat,
-          'difficulty': model.difficulty,
+          'format': model.localizedOptionsFormat,
+          'difficulty': model.localizedDifficulty,
           'sections': sectionsBlock,
         },
       );

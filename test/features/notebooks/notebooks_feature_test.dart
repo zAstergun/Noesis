@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noesis/core/gemini_service.dart';
+import 'package:noesis/core/localization/noesis_locale_service.dart';
 import 'package:noesis/core/supabase_service.dart';
 import 'package:noesis/features/notebooks/models/notebook_model.dart';
 import 'package:noesis/features/notebooks/notebooks_screen.dart';
@@ -527,6 +528,19 @@ void main() {
       expect(find.text('Filtrar por data...'), findsOneWidget);
 
       await TestAppHarness.drainAsync(tester);
+    });
+
+    test('9. StudyNote.fromMap localizes fallback title across locales', () async {
+      addTearDown(() => NoesisLocaleService.setLanguage('br'));
+
+      await NoesisLocaleService.setLanguage('br');
+      expect(StudyNote.fromMap({}).title, equals('Sem título'));
+
+      await NoesisLocaleService.setLanguage('en');
+      expect(StudyNote.fromMap({}).title, equals('Untitled'));
+
+      await NoesisLocaleService.setLanguage('ar');
+      expect(StudyNote.fromMap({}).title, isNot(equals('Sem título')));
     });
   });
 }

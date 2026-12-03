@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:noesis/core/theme.dart';
 import 'package:noesis/features/flashcards/flashcards_screen.dart';
 import 'package:noesis/features/flashcards/models/flashcard_model.dart';
 import 'package:noesis/features/quizzes/quiz_screen.dart';
@@ -133,9 +134,37 @@ void main() {
         await tester.tap(openNotebookBtn.first);
         await tester.pumpAndSettle();
         expect(errors, isEmpty, reason: 'Erro ao abrir caderno no mobile: $errors');
+
+        // Abre o modal "Nova Anotação" no mobile 360x780 e garante zero overflow
+        final newNoteBtn = find.byTooltip('Nova Anotação');
+        if (newNoteBtn.evaluate().isNotEmpty) {
+          await tester.tap(newNoteBtn.first);
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Nova Anotação'), findsAtLeastNWidgets(1));
+          expect(errors, isEmpty, reason: 'Erro de overflow no modal Nova Anotação mobile: $errors');
+          await tester.tap(find.text('Cancelar').first);
+          await tester.pumpAndSettle();
+        }
       }
 
       await TestAppHarness.drainAsync(tester);
     },
   );
+
+  test('AsterTheme persists selected theme across restarts via ensureInitialized', () async {
+    AsterTheme.selectThemeOption('aurora');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    // Simula reinicialização em memória resetando o notifier antes de chamar ensureInitialized
+    AsterTheme.activeThemeIdNotifier.value = 'soft_clay_nevoa';
+    AsterTheme.setThemeMode(ThemeMode.light);
+
+    await AsterTheme.ensureInitialized();
+    expect(AsterTheme.activeThemeIdNotifier.value, 'aurora');
+    expect(AsterTheme.isDarkMode, isTrue);
+
+    // Restaura padrão para não afetar outros testes
+    AsterTheme.selectThemeOption('soft_clay_nevoa');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  });
 }

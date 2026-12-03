@@ -206,7 +206,7 @@ class AudioService {
     if (RegExp(r'[\u4E00-\u9FFF]').hasMatch(text)) return 'zh-CN';
     if (RegExp(r'[ăâđêôơưĂÂĐÊÔƠƯ]|[àảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]', caseSensitive: false).hasMatch(text) &&
         RegExp(r'[đơưăạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]', caseSensitive: false).hasMatch(text)) {
-      return 'vn-VN';
+      return 'vi-VN';
     }
 
     final lower = text.toLowerCase();
@@ -216,10 +216,11 @@ class AudioService {
     final ptSoftAccents = RegExp(r'[áéíóúâêôà]').allMatches(lower).length;
     final esAccentMatches = RegExp(r'[ñ¿¡]').allMatches(lower).length;
     final deAccentMatches = RegExp(r'[äöüß]').allMatches(lower).length;
+    final itAccentMatches = RegExp(r'[ìò]').allMatches(lower).length;
 
     // 2. Extração de palavras e tokens limpos
     final words = lower
-        .split(RegExp(r'[^a-z0-9áéíóúâêôãõàçñäöüßèîûùëïü]+'))
+        .split(RegExp(r'[^a-z0-9áéíóúâêôãõàçñäöüßèîûùëïüìò]+'))
         .where((w) => w.isNotEmpty)
         .toList();
     if (words.isEmpty) return NoesisLocaleService.bcp47;
@@ -229,9 +230,21 @@ class AudioService {
     int esScore = esAccentMatches * 4;
     int frScore = RegExp(r'[èàùâêîôûëïç]').allMatches(lower).length;
     int deScore = deAccentMatches * 4;
+    int itScore = itAccentMatches * 4;
+    int nlScore = 0;
+    int idScore = 0;
 
     if (RegExp(r"\b[\p{L}]+(?:ción|dad|tad)\b", unicode: true).hasMatch(lower)) {
       esScore += 3;
+    }
+    if (RegExp(r"\b(?:l'|dell'|nell'|un'|c'è)\b").hasMatch(lower)) {
+      itScore += 3;
+    }
+    if (RegExp(r"\b[\p{L}]+(?:zione|zioni|mento)\b", unicode: true).hasMatch(lower)) {
+      itScore += 3;
+    }
+    if (RegExp(r"\b[\p{L}]+(?:heid|lijk|ing)\b", unicode: true).hasMatch(lower)) {
+      nlScore += 2;
     }
 
     // Vocabulário frequente em inglês
@@ -282,18 +295,49 @@ class AudioService {
       'sicherheit', 'netzwerk'
     };
 
+    // Vocabulário comum em italiano
+    const itVocab = {
+      'il', 'gli', 'degli', 'delle', 'della', 'dello', 'nella', 'nelle', 'che', 'ciao', 'grazie',
+      'prego', 'buongiorno', 'buonasera', 'questo', 'questa', 'questi', 'queste', 'quello', 'anche',
+      'molto', 'perché', 'però', 'può', 'così', 'più', 'sono', 'siamo', 'sicurezza', 'crittografia',
+      'studio', 'chiave', 'dati', 'rete', 'domanda', 'risposta', 'italiano'
+    };
+
+    // Vocabulário comum em holandês
+    const nlVocab = {
+      'het', 'een', 'van', 'voor', 'niet', 'geen', 'zijn', 'heeft', 'hebben', 'wordt', 'worden',
+      'maar', 'want', 'dus', 'dit', 'deze', 'waarom', 'wanneer', 'hoe', 'bedankt', 'goedemorgen',
+      'goedenavond', 'alstublieft', 'studie', 'beveiliging', 'netwerk', 'versleuteling', 'sleutel',
+      'gegevens', 'nederlands', 'vragen', 'antwoord'
+    };
+
+    // Vocabulário comum em indonésio
+    const idVocab = {
+      'yang', 'dan', 'ini', 'itu', 'dengan', 'untuk', 'dari', 'pada', 'dalam', 'tidak', 'bukan',
+      'adalah', 'akan', 'bisa', 'dapat', 'harus', 'sudah', 'belum', 'saya', 'kamu', 'anda',
+      'kita', 'kami', 'mereka', 'apa', 'siapa', 'kapan', 'mengapa', 'bagaimana', 'dimana', 'halo',
+      'terima', 'kasih', 'selamat', 'pagi', 'siang', 'malam', 'belajar', 'keamanan', 'jaringan',
+      'enkripsi', 'kunci', 'sistem', 'indonesia'
+    };
+
     for (final word in words) {
       if (enVocab.contains(word)) enScore += 2;
       if (ptVocab.contains(word)) ptScore += 2;
       if (esVocab.contains(word)) esScore += 2;
       if (frVocab.contains(word)) frScore += 3;
       if (deVocab.contains(word)) deScore += 3;
+      if (itVocab.contains(word)) itScore += 3;
+      if (nlVocab.contains(word)) nlScore += 3;
+      if (idVocab.contains(word)) idScore += 3;
     }
 
     final scores = <String, int>{
       'es-ES': esScore,
       'fr-FR': frScore,
       'de-DE': deScore,
+      'it-IT': itScore,
+      'nl-NL': nlScore,
+      'id-ID': idScore,
       'en-US': enScore,
       'pt': ptScore,
     };

@@ -49,6 +49,9 @@ void main() async {
   // e formatação de datas para todos os 15 idiomas suportados
   await NoesisLocaleService.ensureInitialized();
 
+  // Carregar tema salvo antes de construir a árvore de widgets
+  await AsterTheme.ensureInitialized();
+
   // Inicializar controle nativo da janela desktop (Windows)
   await DesktopWindowService.ensureInitialized();
   await DesktopWindowService.setDarkMode(AsterTheme.isDarkMode);

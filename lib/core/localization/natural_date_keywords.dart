@@ -6,13 +6,72 @@
 class NaturalDateKeywords {
   NaturalDateKeywords._();
 
+  static final RegExp _cjkOrHangulRegex = RegExp(
+    r'[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]',
+  );
+  static final Map<String, RegExp> _wordRegexCache = {};
+  static final Map<String, RegExp> _prefixRegexCache = {};
+
+  /// Script-aware token matcher: skips word boundaries on CJK/Hangul tokens
+  /// (which lack spaces) and enforces Unicode letter/digit boundaries otherwise.
+  static bool matchesAny(String lowerText, List<String> tokens) {
+    for (final token in tokens) {
+      if (_cjkOrHangulRegex.hasMatch(token)) {
+        if (lowerText.contains(token)) return true;
+      } else {
+        final re = _wordRegexCache.putIfAbsent(
+          token,
+          () => RegExp(
+            '(?<![\\p{L}\\p{N}_])${RegExp.escape(token)}(?![\\p{L}\\p{N}_])',
+            unicode: true,
+          ),
+        );
+        if (re.hasMatch(lowerText)) return true;
+      }
+    }
+    return false;
+  }
+
+  /// Script-aware leading-boundary matcher for safe multi-char stems.
+  static bool matchesAnyPrefix(String lowerText, List<String> prefixes) {
+    for (final prefix in prefixes) {
+      if (_cjkOrHangulRegex.hasMatch(prefix)) {
+        if (lowerText.contains(prefix)) return true;
+      } else {
+        final re = _prefixRegexCache.putIfAbsent(
+          prefix,
+          () => RegExp(
+            '(?<![\\p{L}\\p{N}_])${RegExp.escape(prefix)}',
+            unicode: true,
+          ),
+        );
+        if (re.hasMatch(lowerText)) return true;
+      }
+    }
+    return false;
+  }
+
   static const List<String> dayAfterTomorrowTokens = [
-    'depois de amanh',
+    'depois de amanhã',
+    'depois de amanha',
     'day after tomorrow',
     'pasado mañana',
     'pasado manana',
     'après-demain',
     'apres-demain',
+    'übermorgen',
+    'ubermorgen',
+    'dopodomani',
+    'overmorgen',
+    'lusa',
+    'ngày kia',
+    'ngay kia',
+    '明後日',
+    'あさって',
+    '后天',
+    '모레',
+    'послезавтра',
+    'بعد غد',
   ];
 
   static const List<String> tomorrowTokens = [
@@ -23,30 +82,120 @@ class NaturalDateKeywords {
     'manana',
     'demain',
     'morgen',
+    'morgenmiddag',
+    'morgenavond',
     'domani',
+    'besok',
+    'ngày mai',
+    'ngay mai',
+    '明日',
+    'あした',
+    '明天',
+    '내일',
+    'завтра',
+    'غدا',
+    'غداً',
+    'بكرة',
   ];
 
   static const List<String> todayTokens = [
     'hoje',
     'today',
     'hoy',
-    'aujourd',
+    "aujourd'hui",
+    'aujourd’hui',
     'heute',
     'oggi',
+    'vandaag',
+    'vanmiddag',
+    'vanavond',
+    'hari ini',
+    'hôm nay',
+    'hom nay',
+    '今日',
+    'きょう',
+    '今天',
+    '오늘',
+    'сегодня',
+    'اليوم',
   ];
 
   static const Map<int, List<String>> weekdayTokens = {
-    DateTime.monday: ['segunda', 'monday', 'lunes', 'lundi', 'montag'],
-    DateTime.tuesday: ['terça', 'terca', 'tuesday', 'martes', 'mardi', 'dienstag'],
-    DateTime.wednesday: ['quarta', 'wednesday', 'miércoles', 'miercoles', 'mercredi', 'mittwoch'],
-    DateTime.thursday: ['quinta', 'thursday', 'jueves', 'jeudi', 'donnerstag'],
-    DateTime.friday: ['sexta', 'friday', 'viernes', 'vendredi', 'freitag'],
-    DateTime.saturday: ['sábado', 'sabado', 'saturday', 'samedi', 'samstag'],
-    DateTime.sunday: ['domingo', 'sunday', 'dimanche', 'sonntag'],
+    DateTime.monday: [
+      'segunda', 'monday', 'lunes', 'lundi', 'montag', 'lunedì', 'lunedi',
+      'maandag', 'senin', 'thứ hai', 'thu hai', '月曜', '星期一', '周一',
+      '월요일', 'понедельник', 'الاثنين', 'الإثنين',
+    ],
+    DateTime.tuesday: [
+      'terça', 'terca', 'tuesday', 'martes', 'mardi', 'dienstag', 'martedì',
+      'martedi', 'dinsdag', 'selasa', 'thứ ba', 'thu ba', '火曜', '星期二',
+      '周二', '화요일', 'вторник', 'الثلاثاء',
+    ],
+    DateTime.wednesday: [
+      'quarta', 'wednesday', 'miércoles', 'miercoles', 'mercredi', 'mittwoch',
+      'mercoledì', 'mercoledi', 'woensdag', 'rabu', 'thứ tư', 'thu tu',
+      '水曜', '星期三', '周三', '수요일', 'среда', 'среду', 'الأربعاء',
+    ],
+    DateTime.thursday: [
+      'quinta', 'thursday', 'jueves', 'jeudi', 'donnerstag', 'giovedì',
+      'giovedi', 'donderdag', 'kamis', 'thứ năm', 'thu nam', '木曜',
+      '星期四', '周四', '목요일', 'четверг', 'الخميس',
+    ],
+    DateTime.friday: [
+      'sexta', 'friday', 'viernes', 'vendredi', 'freitag', 'venerdì',
+      'venerdi', 'vrijdag', 'jumat', 'thứ sáu', 'thu sau', '金曜',
+      '星期五', '周五', '금요일', 'пятница', 'пятницу', 'الجمعة',
+    ],
+    DateTime.saturday: [
+      'sábado', 'sabado', 'saturday', 'samedi', 'samstag', 'sabato',
+      'zaterdag', 'sabtu', 'thứ bảy', 'thu bay', '土曜', '星期六', '周六',
+      '토요일', 'суббота', 'субботу', 'السبت',
+    ],
+    DateTime.sunday: [
+      'domingo', 'sunday', 'dimanche', 'sonntag', 'domenica', 'zondag',
+      'minggu', 'chủ nhật', 'chu nhat', '日曜', '星期日', '周日',
+      '일요일', 'воскресенье', 'الأحد',
+    ],
   };
 
-  static const List<String> noonTokens = ['meio-dia', 'meio dia', 'noon', 'midday'];
-  static const List<String> midnightTokens = ['meia-noite', 'meia noite', 'midnight'];
+  static const List<String> noonTokens = [
+    'meio-dia',
+    'meio dia',
+    'noon',
+    'midday',
+    'mediodía',
+    'mediodia',
+    'midi',
+    'mittag',
+    'mezzogiorno',
+    'middag',
+    'tengah hari',
+    'giữa trưa',
+    '正午',
+    '中午',
+    '정오',
+    'полдень',
+    'الظهر',
+  ];
+
+  static const List<String> midnightTokens = [
+    'meia-noite',
+    'meia noite',
+    'midnight',
+    'medianoche',
+    'minuit',
+    'mitternacht',
+    'mezzanotte',
+    'middernacht',
+    'tengah malam',
+    'nửa đêm',
+    '真夜中',
+    '午夜',
+    '자정',
+    'полночь',
+    'منتصف الليل',
+  ];
+
   static const List<String> afternoonNightTokens = [
     'da tarde',
     'da noite',
@@ -55,12 +204,46 @@ class NaturalDateKeywords {
     'tonight',
     'de la tarde',
     'de la noche',
+    'de l\'après-midi',
+    'du soir',
+    'nachmittag',
+    'abend',
+    'pomeriggio',
+    'di sera',
+    'middag',
+    'morgenmiddag',
+    'vanmiddag',
+    'avond',
+    'morgenavond',
+    'vanavond',
+    'sore',
+    'malam',
+    'buổi chiều',
+    'buổi tối',
+    '午後',
+    '夕方',
+    '夜',
+    '下午',
+    '晚上',
+    '오후',
+    '저녁',
+    'вечер',
+    'вечера',
+    'вечером',
+    'مساء',
+    'مساءً',
   ];
 
   static const List<String> replyClaimTokens = [
     'acabei de',
-    'agendad',
-    'registr',
+    'agendado',
+    'agendada',
+    'agendados',
+    'agendadas',
+    'registrar',
+    'registrei',
+    'registrado',
+    'registrada',
     'criei',
     'adicionei',
     'excluí',
@@ -71,15 +254,268 @@ class NaturalDateKeywords {
     'logged',
     'updated',
     'deleted',
+    'programado',
+    'planifié',
+    'eingeplant',
+    'pianificato',
+    'ingepland',
+    'dijadwalkan',
+    'đã lên lịch',
+    '登録しました',
+    '作成しました',
+    '已安排',
+    '已创建',
+    '등록했습니다',
+    '생성했습니다',
+    'запланировано',
+    'создано',
+    'تمت الجدولة',
+    'تم الإنشاء',
   ];
 
-  static const List<String> calendarNouns = ['calendario', 'calendário', 'agend', 'aviso', 'marqu', 'calendar', 'schedule'];
-  static const List<String> calendarVerbs = ['cri', 'agend', 'adicion', 'marqu', 'coloc', 'schedule', 'add', 'create', 'book'];
-  static const List<String> excludeVerbs = ['exclu', 'remov', 'delet'];
-  static const List<String> examKeywords = ['prova', 'exam', 'test'];
-  static const List<String> reviewKeywords = ['revis', 'review'];
-  static const List<String> quizKeywords = ['simulado', 'quiz', 'mock'];
-  static const List<String> sessionKeywords = ['registr', 'estudei', 'studied', 'log session'];
-  static const List<String> weeklyGoalKeywords = ['meta semanal', 'weekly goal'];
-  static const List<String> dailyGoalKeywords = ['meta diaria', 'meta diária', 'daily goal'];
+  static const List<String> calendarNouns = [
+    'calendario',
+    'calendário',
+    'agenda',
+    'aviso',
+    'marcação',
+    'marcacao',
+    'calendar',
+    'schedule',
+    'calendrier',
+    'kalender',
+    'jadwal',
+    'lịch',
+    'カレンダー',
+    'スケジュール',
+    '日历',
+    '日程',
+    '캘린더',
+    '일정',
+    'календарь',
+    'календаре',
+    'календаря',
+    'расписание',
+    'расписании',
+    'расписания',
+    'التقويم',
+    'جدول',
+  ];
+
+  static const List<String> calendarVerbs = [
+    'crie',
+    'criar',
+    'cria',
+    'criou',
+    'agende',
+    'agendar',
+    'agenda',
+    'agendou',
+    'adicione',
+    'adicionar',
+    'adiciona',
+    'marque',
+    'marcar',
+    'marca',
+    'marcou',
+    'coloque',
+    'colocar',
+    'coloca',
+    'schedule',
+    'scheduled',
+    'add',
+    'added',
+    'adding',
+    'create',
+    'created',
+    'creating',
+    'book',
+    'booked',
+    'booking',
+    'programar',
+    'añadir',
+    'planifier',
+    'ajouter',
+    'planen',
+    'erstellen',
+    'pianifica',
+    'pianificare',
+    'aggiungi',
+    'aggiungere',
+    'inplannen',
+    'jadwalkan',
+    'lên lịch',
+    '追加',
+    '予定',
+    '安排',
+    '添加',
+    '추가',
+    '등록',
+    'запланируй',
+    'запланировать',
+    'добавь',
+    'добавить',
+    'جدول',
+    'أضف',
+  ];
+
+  static const List<String> excludeVerbs = [
+    'excluir',
+    'exclua',
+    'exclui',
+    'excluí',
+    'remover',
+    'remova',
+    'remove',
+    'delete',
+    'deletar',
+    'deletei',
+    'eliminar',
+    'elimina',
+    'elimine',
+    'supprimer',
+    'supprime',
+    'löschen',
+    'lösche',
+    'verwijder',
+    'verwijderen',
+    'hapus',
+    'xóa',
+    '削除',
+    '删除',
+    '삭제',
+    'удалить',
+    'удали',
+    'احذف',
+    'حذف',
+  ];
+
+  static const List<String> examKeywords = [
+    'prova',
+    'provas',
+    'exam',
+    'exams',
+    'test',
+    'tests',
+    'examen',
+    'exámenes',
+    'examenes',
+    'prüfung',
+    'prüfungen',
+    'esame',
+    'esami',
+    'toets',
+    'toetsen',
+    'ujian',
+    'kỳ thi',
+    '試験',
+    '考试',
+    '시험',
+    'экзамен',
+    'экзамена',
+    'экзамены',
+    'امتحان',
+  ];
+
+  static const List<String> reviewKeywords = [
+    'revise',
+    'revisar',
+    'revisa',
+    'revisão',
+    'revisao',
+    'review',
+    'reviews',
+    'repasar',
+    'repaso',
+    'réviser',
+    'révision',
+    'wiederholen',
+    'wiederholung',
+    'ripassare',
+    'ripasso',
+    'herhalen',
+    'herhaling',
+    'tinjau',
+    'ôn tập',
+    '復習',
+    '复习',
+    '복습',
+    'повторить',
+    'повторение',
+    'مراجعة',
+  ];
+
+  static const List<String> quizKeywords = [
+    'simulado',
+    'quiz',
+    'mock',
+    'simulacro',
+    'examen blanc',
+    'probeprüfung',
+    'simulazione',
+    'proefexamen',
+    'latihan soal',
+    'trắc nghiệm',
+    '模擬試験',
+    '模拟考',
+    '모의고사',
+    'пробный тест',
+    'اختبار تجريبي',
+  ];
+
+  static const List<String> sessionKeywords = [
+    'registrar',
+    'registrei',
+    'registrado',
+    'estudei',
+    'studied',
+    'log session',
+    'estudié',
+    'étudié',
+    'gelernt',
+    'studiato',
+    'gestudeerd',
+    'sudah belajar',
+    'đã học',
+    '学習を記録',
+    '记录学习',
+    '학습 기록',
+    'записать сессию',
+    'سجل جلسة',
+  ];
+
+  static const List<String> weeklyGoalKeywords = [
+    'meta semanal',
+    'weekly goal',
+    'objetivo semanal',
+    'objectif hebdomadaire',
+    'wochenziel',
+    'obiettivo settimanale',
+    'weekdoel',
+    'target mingguan',
+    'mục tiêu tuần',
+    '週間目標',
+    '每周目标',
+    '주간 목표',
+    'цель на неделю',
+    'الهدف الأسبوعي',
+  ];
+
+  static const List<String> dailyGoalKeywords = [
+    'meta diaria',
+    'meta diária',
+    'daily goal',
+    'objetivo diario',
+    'objectif quotidien',
+    'tagesziel',
+    'obiettivo giornaliero',
+    'dagdoel',
+    'target harian',
+    'mục tiêu ngày',
+    '毎日の目標',
+    '每日目标',
+    '일일 목표',
+    'цель на день',
+    'الهدف اليومي',
+  ];
 }

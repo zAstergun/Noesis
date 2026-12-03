@@ -2,10 +2,40 @@ import 'dart:io';
 
 final Map<String, String> _testMemoryStore = {};
 
+String _resolveBaseDir() {
+  if (Platform.isAndroid) {
+    final appRoot = Directory.systemTemp.parent;
+    final appFlutter = Directory('${appRoot.path}${Platform.pathSeparator}app_flutter');
+    if (appFlutter.existsSync()) {
+      return appFlutter.path;
+    }
+    final filesDir = Directory('${appRoot.path}${Platform.pathSeparator}files');
+    if (filesDir.existsSync()) {
+      return filesDir.path;
+    }
+    return appRoot.path;
+  }
+  if (Platform.isIOS) {
+    final appRoot = Directory.systemTemp.parent;
+    final docsDir = Directory('${appRoot.path}${Platform.pathSeparator}Documents');
+    if (docsDir.existsSync()) {
+      return docsDir.path;
+    }
+    return appRoot.path;
+  }
+  final appData = Platform.environment['APPDATA'];
+  if (appData != null && appData.isNotEmpty) {
+    return appData;
+  }
+  final home = Platform.environment['HOME'];
+  if (home != null && home.isNotEmpty && home != '/') {
+    return home;
+  }
+  return Directory.systemTemp.path;
+}
+
 File _resolveFile(String key) {
-  final baseDir = Platform.environment['APPDATA'] ??
-      Platform.environment['HOME'] ??
-      Directory.systemTemp.path;
+  final baseDir = _resolveBaseDir();
   final dir = Directory('$baseDir${Platform.pathSeparator}noesis');
   if (!dir.existsSync()) {
     dir.createSync(recursive: true);

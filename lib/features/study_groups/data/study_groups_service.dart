@@ -1141,7 +1141,7 @@ class StudyGroupsService {
     required String title,
     required String subject,
     required List<Map<String, dynamic>> questions,
-    String difficulty = 'Médio',
+    String? difficulty,
     String? actorUserId,
     String? actorName,
     String? actorHandle,
@@ -1155,6 +1155,9 @@ class StudyGroupsService {
     }
     final now = DateTime.now();
     final cleanSubj = subject.trim().isEmpty ? NoesisL10n.tr('Geral') : subject.trim();
+    final resolvedDifficulty = (difficulty != null && difficulty.trim().isNotEmpty)
+        ? difficulty
+        : NoesisL10n.tr('Médio');
     final exam = SavedExamAttempt(
       id: 'gex_${now.microsecondsSinceEpoch}',
       groupKey: 'group_${groupId}_${now.millisecondsSinceEpoch}',
@@ -1163,7 +1166,7 @@ class StudyGroupsService {
       title: cleanTitle,
       subject: cleanSubj,
       topic: cleanSubj,
-      difficulty: difficulty,
+      difficulty: resolvedDifficulty,
       createdAt: now,
       elapsedSeconds: 0,
       targetTotalCount: questions.length,

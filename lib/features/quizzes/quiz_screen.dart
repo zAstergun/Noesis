@@ -135,7 +135,7 @@ class QuizScreen extends StatefulWidget {
 class _QuizScreenState extends State<QuizScreen> {
   // ─── Configuração da Geração ───
   final _subjectController = TextEditingController(text: NoesisL10n.tr('Cybersegurança'));
-  final _topicController = TextEditingController(text: 'CompTIA Security+ SY0-701 & OWASP Top 10');
+  final _topicController = TextEditingController(text: NoesisL10n.tr('CompTIA Security+ SY0-701 & OWASP Top 10'));
   final _documentTextController = TextEditingController();
   final _examSearchController = TextEditingController();
   final _questionCountInputController = TextEditingController(text: '90');
@@ -252,7 +252,7 @@ class _QuizScreenState extends State<QuizScreen> {
       if (model != null) {
         _subjectController.text = model.localizedSubject;
         _topicController.text = model.localizedTopic;
-        _difficulty = model.difficulty;
+        _difficulty = model.localizedDifficulty;
         _applyExamBlueprint = true;
         _questionCount = model.recommendedCount.clamp(3, GeminiService.quizMaxQuestions);
         _questionCountInputController.text = '$_questionCount';
@@ -887,13 +887,22 @@ class _QuizScreenState extends State<QuizScreen> {
         final primaryCol = AsterTheme.primary(ctx);
         final insetCol = AsterTheme.surfaceInset(ctx);
 
+        final isMobile = MediaQuery.of(ctx).size.width < 700;
+
         return Dialog(
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 12 : 40,
+            vertical: isMobile ? 16 : 24,
+          ),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
           backgroundColor: AsterTheme.card(ctx),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 780, maxHeight: 620),
+            constraints: BoxConstraints(
+              maxWidth: 780,
+              maxHeight: MediaQuery.of(ctx).size.height * (isMobile ? 0.88 : 0.82),
+            ),
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(isMobile ? 16 : 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1025,13 +1034,22 @@ class _QuizScreenState extends State<QuizScreen> {
     showDialog(
       context: context,
       builder: (ctx) {
+        final isMobile = MediaQuery.of(ctx).size.width < 700;
+
         return Dialog(
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 12 : 40,
+            vertical: isMobile ? 16 : 24,
+          ),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
           backgroundColor: AsterTheme.card(context),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 540),
+            constraints: BoxConstraints(
+              maxWidth: 640,
+              maxHeight: MediaQuery.of(ctx).size.height * (isMobile ? 0.86 : 0.80),
+            ),
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(isMobile ? 16 : 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -3777,6 +3795,7 @@ class _QuizScreenState extends State<QuizScreen> {
       return m.name.toLowerCase().contains(query) ||
           m.localizedName.toLowerCase().contains(query) ||
           m.badge.toLowerCase().contains(query) ||
+          m.localizedBadge.toLowerCase().contains(query) ||
           m.topic.toLowerCase().contains(query) ||
           m.localizedTopic.toLowerCase().contains(query) ||
           m.subject.toLowerCase().contains(query) ||
@@ -4320,7 +4339,7 @@ class _QuizScreenState extends State<QuizScreen> {
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
-                                    model.badge,
+                                    model.localizedBadge,
                                     style: GoogleFonts.jetBrainsMono(
                                       fontSize: 9,
                                       fontWeight: FontWeight.w800,
