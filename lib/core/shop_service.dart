@@ -1233,12 +1233,15 @@ class ShopService {
     final yesterday = today.subtract(const Duration(days: 1));
 
     // Caminha para trás a partir de ontem procurando dias sem estudo e ainda não protegidos
-    // até encontrar uma ponte com algum dia ativo/protegido anterior.
+    // até encontrar uma ponte com algum dia ativo/protegido anterior (máximo de 2 dias recentes
+    // para nunca drenar todo o estoque de selos em lacunas antigas).
+    const int maxAutoProtectGapDays = 2;
     final gapToProtect = <DateTime>[];
     var cursor = yesterday;
     bool foundPriorStudy = false;
 
-    for (int i = 0; i < available + 1; i++) {
+    final maxSteps = available < maxAutoProtectGapDays ? available : maxAutoProtectGapDays;
+    for (int i = 0; i < maxSteps + 1; i++) {
       if (activeDays.contains(cursor)) {
         foundPriorStudy = true;
         break;
@@ -1258,7 +1261,10 @@ class ShopService {
       cursor = cursor.subtract(const Duration(days: 1));
     }
 
-    if (!foundPriorStudy || gapToProtect.isEmpty || gapToProtect.length > available) {
+    if (!foundPriorStudy ||
+        gapToProtect.isEmpty ||
+        gapToProtect.length > available ||
+        gapToProtect.length > maxAutoProtectGapDays) {
       return 0;
     }
 
