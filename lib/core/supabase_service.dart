@@ -189,20 +189,17 @@ class SupabaseService {
   }
 
   static Future<bool> signInWithOAuth(OAuthProvider provider) async {
-    final scopes = provider == OAuthProvider.discord ? 'identify email' : null;
     if (oauth_loopback.isDesktopLoopbackPlatform) {
       return await oauth_loopback.runDesktopOAuthLoopback(
         client: client,
         startAuthFlow: (redirectUrl) => client.auth.getOAuthSignInUrl(
           provider: provider,
-          scopes: scopes,
           redirectTo: redirectUrl,
         ),
       );
     }
     return await client.auth.signInWithOAuth(
       provider,
-      scopes: scopes,
       redirectTo: authRedirectUrl(),
     );
   }
@@ -1030,21 +1027,18 @@ class SupabaseService {
       );
     }
     try {
-      final scopes = provider == OAuthProvider.discord ? 'identify email' : null;
       final bool launched;
       if (oauth_loopback.isDesktopLoopbackPlatform) {
         launched = await oauth_loopback.runDesktopOAuthLoopback(
           client: client,
           startAuthFlow: (redirectUrl) => client.auth.getLinkIdentityUrl(
             provider,
-            scopes: scopes,
             redirectTo: redirectUrl,
           ),
         );
       } else {
         launched = await client.auth.linkIdentity(
           provider,
-          scopes: scopes,
           redirectTo: authRedirectUrl(),
         );
       }

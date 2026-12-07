@@ -128,18 +128,19 @@ Future<bool> runDesktopOAuthLoopback({
         }
       }
 
+      if (!completer.isCompleted) {
+        completer.complete(request.uri);
+      }
+
       request.response
         ..statusCode = HttpStatus.ok
         ..headers.contentType = ContentType.html
+        ..headers.set(HttpHeaders.connectionHeader, 'close')
         ..write(_successHtml(
           hasError: hasError || handlerSessionError != null,
           autoReturnToApp: _isMobilePlatform,
         ));
       await request.response.close();
-
-      if (!completer.isCompleted) {
-        completer.complete(request.uri);
-      }
     },
     onError: (Object err, StackTrace st) {
       if (!completer.isCompleted) {
