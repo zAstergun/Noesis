@@ -513,9 +513,54 @@ class ShopService {
           await _syncLedgerEntryIfAuthenticated(tx);
         }
       }
+
+      // Sincroniza datas protegidas pelos Selos de Consistência entre Web, Desktop e Mobile (APK)
+      await _syncProtectedStreakDatesWithCloud(user.id);
     } catch (e) {
       debugPrint('ShopService: falha ao sincronizar ledger com Supabase: $e');
     }
+  }
+
+  Future<void> _syncProtectedStreakDatesWithCloud(String userId) async {
+    try {
+      final profile = await SupabaseService.client
+          .from('profiles')
+          .select('stats')
+          .eq('id', userId)
+          .maybeSingle();
+      final currentStats = profile != null && profile['stats'] is Map
+          ? Map<String, dynamic>.from(profile['stats'] as Map)
+          : <String, dynamic>{};
+      final rawRemote = currentStats['noesis_protected_streak_dates'];
+      final remoteDates = <DateTime>{};
+      if (rawRemote is List) {
+        for (final item in rawRemote) {
+          final parsed = DateTime.tryParse(item.toString().trim());
+          if (parsed != null) {
+            remoteDates.add(DateTime(parsed.year, parsed.month, parsed.day));
+          }
+        }
+      }
+
+      final beforeCount = _protectedStreakDates.length;
+      _protectedStreakDates.addAll(remoteDates);
+      final localOnly = _protectedStreakDates.difference(remoteDates);
+      if (_protectedStreakDates.length != beforeCount) {
+        _recomputeFromLedger();
+        await _persist();
+      }
+      if (localOnly.isNotEmpty) {
+        currentStats['noesis_protected_streak_dates'] =
+            _protectedStreakDates.map((d) => _isoDate(d)).toList()..sort();
+        await SupabaseService.client
+            .from('profiles')
+            .update({
+              'stats': currentStats,
+              'updated_at': DateTime.now().toIso8601String(),
+            })
+            .eq('id', userId);
+      }
+    } catch (_) {}
   }
 
   bool _grantFreeStreakProtector({
@@ -1271,6 +1316,10 @@ class ShopService {
     _protectedStreakDates.addAll(gapToProtect);
     _recomputeFromLedger();
     await _persist();
+    final user = SupabaseService.currentUser;
+    if (user != null) {
+      unawaited(_syncProtectedStreakDatesWithCloud(user.id));
+    }
     return gapToProtect.length;
   }
 
