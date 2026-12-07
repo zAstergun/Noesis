@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/constants.dart';
 import '../core/desktop_window_service.dart';
 import '../core/localization/noesis_l10n.dart';
@@ -89,6 +91,12 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
         );
       },
     );
+  }
+
+  Future<void> _openDesktopDownload() async {
+    final uri = Uri.tryParse(AsterConstants.windowsDesktopDownloadUrl);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -183,6 +191,34 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
           ),
 
           if (widget.showWorkspaceControls) ...[
+            if (kIsWeb) ...[
+              _NoesisTopPillButton(
+                key: const Key('top_bar_download_desktop_button'),
+                tooltip: context.tr('Baixar Noesis Desktop (Windows)'),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                onTap: _openDesktopDownload,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.download_rounded,
+                      size: 15,
+                      color: primary,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      context.tr('Desktop App'),
+                      style: GoogleFonts.manrope(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: iconColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
             _NoesisTopPillButton(
               key: const Key('top_bar_theme_toggle'),
               tooltip: context.tr('Selecionar tema'),

@@ -13,6 +13,8 @@ class AsterConstants {
   static const String appSubtitle = 'Cognitive OS & AI Study Engine';
   static const String asterDiscordInviteCode = 'EDzYV5JvMk';
   static const String asterDiscordUrl = 'https://discord.gg/EDzYV5JvMk';
+  static const String windowsDesktopDownloadUrl =
+      'https://github.com/zAstergun/Noesis/releases/download/v1.0.0/noesis-v1.0.0-windows-x64-setup.exe';
 
   // ─── Paleta de Cores Oficial: Aster Soft Clay ───
   // Fundo ambiente suave (Nevoa)

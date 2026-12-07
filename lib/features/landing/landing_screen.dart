@@ -44,8 +44,7 @@ class _LandingScreenState extends State<LandingScreen> {
   final GlobalKey _platformsKey = GlobalKey();
 
   static const String _githubUrl = 'https://github.com/zAstergun/Noesis';
-  static const String _windowsSetupUrl =
-      'https://github.com/zAstergun/Noesis/releases/download/v1.0.0/noesis-v1.0.0-windows-x64-setup.exe';
+  static const String _windowsSetupUrl = AsterConstants.windowsDesktopDownloadUrl;
   static const String _androidApkUrl =
       'https://github.com/zAstergun/Noesis/releases/download/v1.0.0/noesis-v1.0.0-android.apk';
 
