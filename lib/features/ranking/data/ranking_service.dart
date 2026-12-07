@@ -155,18 +155,21 @@ class RankingService {
             : const <String, dynamic>{};
         final remoteElo = (stats['noesis_ranking_elo_index'] as num?)?.toInt();
         final remoteWeek = (stats['noesis_ranking_week_id'] ?? '').toString().trim();
-        if (!hasLocalState && remoteElo != null) {
+        if ((!hasLocalState && remoteElo != null) ||
+            (remoteElo != null && remoteWeek == _activeWeekId && remoteElo > _currentEloIndex)) {
           _currentEloIndex = remoteElo.clamp(0, RankingEloCatalog.tiers.length - 1);
           _bestEloIndex = ((stats['noesis_ranking_best_elo_index'] as num?)?.toInt() ?? _currentEloIndex)
               .clamp(_currentEloIndex, RankingEloCatalog.tiers.length - 1);
-          _retentionStreakWeeks = (stats['noesis_ranking_retention_streak'] as num?)?.toInt() ?? 0;
-          _accumulatedRankingScore = (stats['noesis_ranking_accumulated_score'] as num?)?.toInt() ?? 0;
-          if (remoteWeek.isNotEmpty) {
-            _activeWeekId = remoteWeek;
+          if (!hasLocalState) {
+            _retentionStreakWeeks = (stats['noesis_ranking_retention_streak'] as num?)?.toInt() ?? 0;
+            _accumulatedRankingScore = (stats['noesis_ranking_accumulated_score'] as num?)?.toInt() ?? 0;
+            if (remoteWeek.isNotEmpty) {
+              _activeWeekId = remoteWeek;
+            }
+            _storedWeekInsights = (stats['noesis_ranking_weekly_insights'] as num?)?.toInt() ?? 0;
+            _storedWeekMinutes = (stats['noesis_ranking_weekly_minutes'] as num?)?.toInt() ?? 0;
+            _storedStreakDays = (stats['noesis_ranking_streak_days'] as num?)?.toInt() ?? 0;
           }
-          _storedWeekInsights = (stats['noesis_ranking_weekly_insights'] as num?)?.toInt() ?? 0;
-          _storedWeekMinutes = (stats['noesis_ranking_weekly_minutes'] as num?)?.toInt() ?? 0;
-          _storedStreakDays = (stats['noesis_ranking_streak_days'] as num?)?.toInt() ?? 0;
         }
       } catch (_) {}
     }
