@@ -1313,6 +1313,32 @@ class _RootScreenState extends State<RootScreen> {
                       color: AsterTheme.textMuted(context),
                     ),
                   ),
+                if (announcement.ctaLabel.isNotEmpty && announcement.ctaUrl.isEmpty) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: isDark ? 0.22 : 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: accent.withValues(alpha: 0.45)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.auto_awesome_rounded, size: 12.5, color: accent),
+                        const SizedBox(width: 5),
+                        Text(
+                          announcement.ctaLabel,
+                          style: GoogleFonts.manrope(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: isDark ? Colors.white : AsterConstants.textDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

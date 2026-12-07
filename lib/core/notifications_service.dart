@@ -533,10 +533,13 @@ class NotificationsService {
           tone = NotificationTone.primary;
           icon = Icons.notifications_active_rounded;
       }
+      final displayMessage = (n.ctaLabel.isNotEmpty && n.ctaUrl.isEmpty)
+          ? '${n.ctaLabel} · ${n.message}'
+          : n.message;
       return NoesisNotification(
         id: 'crm_notice_${n.id}',
         title: n.title,
-        message: n.message,
+        message: displayMessage,
         timeLabel: NoesisL10n.tr('Equipe Aster'),
         icon: icon,
         tone: tone,
