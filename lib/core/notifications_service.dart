@@ -3,10 +3,14 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../features/flashcards/models/flashcard_model.dart';
 import '../features/notebooks/models/notebook_model.dart';
+import '../features/profile/models/profile_achievements.dart';
+import '../features/profile/models/profile_cosmetics.dart';
 import '../features/quizzes/data/saved_exams_repository.dart';
 import '../features/quizzes/data/saved_exams_store_stub.dart'
     if (dart.library.io) '../features/quizzes/data/saved_exams_store_io.dart'
     if (dart.library.js_interop) '../features/quizzes/data/saved_exams_store_web.dart' as local_store;
+import '../features/ranking/data/ranking_service.dart';
+import '../features/ranking/models/ranking_league_model.dart';
 import '../features/roadmaps/data/roadmaps_repository.dart';
 import '../features/roadmaps/models/roadmap_model.dart';
 import 'constants.dart';
@@ -33,6 +37,7 @@ class NoesisNotification {
     required this.targetTab,
     required this.priority,
     this.highlightBadge,
+    this.achievement,
     this.isRead = false,
   });
 
@@ -45,6 +50,7 @@ class NoesisNotification {
   final int targetTab;
   final int priority;
   final String? highlightBadge;
+  final ProfileAchievementStatus? achievement;
   final bool isRead;
 
   Color resolveColor(BuildContext context) {
@@ -71,6 +77,7 @@ class NoesisNotification {
       targetTab: targetTab,
       priority: priority,
       highlightBadge: highlightBadge,
+      achievement: achievement,
       isRead: isRead ?? this.isRead,
     );
   }
@@ -153,6 +160,7 @@ class NotificationsService {
       SupabaseService.weeklyGoalMinutesNotifier.addListener(_onGoalChanged);
       SupabaseService.dailyGoalMinutesNotifier.addListener(_onGoalChanged);
       NoesisCrmService.instance.noticesNotifier.addListener(_onGoalChanged);
+      ShopService.instance.claimedAchievementsNotifier.addListener(_onGoalChanged);
     }
     refresh();
   }
@@ -170,6 +178,7 @@ class NotificationsService {
     SupabaseService.weeklyGoalMinutesNotifier.removeListener(_onGoalChanged);
     SupabaseService.dailyGoalMinutesNotifier.removeListener(_onGoalChanged);
     NoesisCrmService.instance.noticesNotifier.removeListener(_onGoalChanged);
+    ShopService.instance.claimedAchievementsNotifier.removeListener(_onGoalChanged);
     _started = false;
     _streamUserId = null;
   }
@@ -500,6 +509,50 @@ class NotificationsService {
       extraActiveDates: extraActiveDates,
     );
 
+    final rankingBoard = RankingService.instance.boardNotifier.value;
+    final profileStats = SupabaseService.userProfileNotifier.value?['stats'];
+    final followingList = profileStats is Map ? profileStats['noesis_following_ids'] : null;
+    final hasTeamOrFriend = followingList is List && followingList.isNotEmpty;
+    final effectiveEloIndex = rankingBoard.bestEloIndex > rankingBoard.currentEloIndex
+        ? rankingBoard.bestEloIndex
+        : rankingBoard.currentEloIndex;
+    final effectiveEloName = RankingEloCatalog.tierAt(effectiveEloIndex).name;
+    final streakDaysForAch = SupabaseService.computeCurrentStreakDays(
+      sessions,
+      referenceDate: now,
+      protectedDates: ShopService.instance.protectedStreakDates,
+      extraActiveDates: extraActiveDates,
+    );
+    final weeklyMinutesForAch = SupabaseService.computeCurrentWeekStudiedMinutes(
+      sessions,
+      referenceDate: now,
+    );
+    final questionsForAch = ShopService.instance.totalQuizQuestionsAnswered;
+    final flashcardsAndNotesForAch =
+        decks.fold<int>(0, (sum, d) => sum + d.cards.length) +
+        notebooks.fold<int>(0, (sum, n) => sum + n.notes.length);
+    final hasStudiedForAch =
+        sessions.isNotEmpty || exams.isNotEmpty || weeklyMinutesForAch > 0 || questionsForAch > 0;
+    final hasCustomIdentityForAch =
+        ShopService.instance.equippedBannerIdNotifier.value != ProfileCosmeticsCatalog.defaultBannerId ||
+        ShopService.instance.equippedFrameIdNotifier.value != ProfileCosmeticsCatalog.defaultFrameId ||
+        ShopService.instance.equippedTitleIdNotifier.value != ProfileCosmeticsCatalog.defaultTitleId;
+
+    final claimableAchievements = ProfileAchievementsCatalog.evaluateUnlocked(
+      hasStudied: hasStudiedForAch,
+      streakDays: streakDaysForAch,
+      weeklyMinutes: weeklyMinutesForAch,
+      questions: questionsForAch,
+      exams: exams.length,
+      flashcardsAndNotes: flashcardsAndNotesForAch,
+      eloIndex: effectiveEloIndex,
+      eloName: effectiveEloName,
+      top3Finishes: rankingBoard.top3Finishes,
+      hasTeamOrFriend: hasTeamOrFriend,
+      hasCustomIdentity: hasCustomIdentityForAch,
+      primaryCol: AsterConstants.lavanda,
+    ).where((a) => !ShopService.instance.isAchievementClaimed(a.id)).toList();
+
     final built = buildNotificationsFromData(
       now: now,
       events: events,
@@ -517,6 +570,7 @@ class NotificationsService {
       isEmailConfirmed: SupabaseService.isCurrentUserEmailConfirmed,
       protectedDates: ShopService.instance.protectedStreakDates,
       extraActiveDates: extraActiveDates,
+      claimableAchievements: claimableAchievements,
     );
 
     final crmNotices = NoesisCrmService.instance.noticesNotifier.value.map((n) {
@@ -578,8 +632,27 @@ class NotificationsService {
     bool isEmailConfirmed = true,
     Set<DateTime> protectedDates = const {},
     Set<DateTime> extraActiveDates = const {},
+    List<ProfileAchievementStatus> claimableAchievements = const [],
   }) {
     final list = <NoesisNotification>[];
+
+    // 0. Conquistas recém-desbloqueadas com recompensa pendente de resgate
+    for (final ach in claimableAchievements) {
+      list.add(
+        NoesisNotification(
+          id: 'achievement_unlock_${ach.id}',
+          title: NoesisL10n.tr('Conquista alcançada: {title}', {'title': ach.title}),
+          message: ach.description,
+          highlightBadge: NoesisL10n.tr('Resgatar +{amount} Insights', {'amount': ach.rewardInsights}),
+          timeLabel: NoesisL10n.tr('Toque para resgatar'),
+          icon: ach.icon,
+          tone: NotificationTone.secondary,
+          targetTab: 12,
+          priority: -1,
+          achievement: ach,
+        ),
+      );
+    }
     final todayStart = DateTime(now.year, now.month, now.day);
     final windowEnd = now.add(const Duration(hours: 48));
 

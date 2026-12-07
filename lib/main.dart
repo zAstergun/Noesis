@@ -30,6 +30,7 @@ import 'features/flashcards/flashcards_screen.dart';
 import 'features/notebooks/notebooks_screen.dart';
 import 'features/performance/performance_screen.dart';
 import 'features/profile/data/social_connections_service.dart';
+import 'features/profile/models/profile_achievements.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/ranking/data/ranking_service.dart';
 import 'features/ranking/ranking_screen.dart';
@@ -1109,6 +1110,12 @@ class _RootScreenState extends State<RootScreen> {
                             child: InkWell(
                               onTap: () {
                                 NotificationsService.instance.markAsRead(item.id);
+                                if (item.achievement != null) {
+                                  final ach = item.achievement!;
+                                  Navigator.of(dialogContext).pop();
+                                  unawaited(_showAchievementRewardModal(this.context, ach));
+                                  return;
+                                }
                                 _activeTabNotifier.value = item.targetTab;
                                 _loadedTabs.add(item.targetTab);
                                 Navigator.of(dialogContext).pop();
@@ -1253,6 +1260,167 @@ class _RootScreenState extends State<RootScreen> {
               ],
             ],
           ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showAchievementRewardModal(
+    BuildContext parentContext,
+    ProfileAchievementStatus achievement,
+  ) async {
+    await showDialog<void>(
+      context: parentContext,
+      builder: (modalContext) {
+        final isDark = Theme.of(modalContext).brightness == Brightness.dark;
+        final cardCol = AsterTheme.card(modalContext);
+        final textCol = AsterTheme.text(modalContext);
+        final mutedCol = AsterTheme.textMuted(modalContext);
+        final accent = achievement.color;
+
+        return ValueListenableBuilder<Set<String>>(
+          valueListenable: ShopService.instance.claimedAchievementsNotifier,
+          builder: (ctx, _, _) {
+            final alreadyClaimed = ShopService.instance.isAchievementClaimed(achievement.id);
+            return Dialog(
+              backgroundColor: cardCol,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: isDark ? 0.22 : 0.14),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: accent.withValues(alpha: 0.45),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Icon(achievement.icon, size: 30, color: accent),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        ctx.tr('Conquista Alcançada!'),
+                        style: GoogleFonts.manrope(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
+                          color: accent,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        achievement.title,
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.manrope(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: textCol,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        achievement.description,
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.manrope(
+                          fontSize: 13,
+                          color: mutedCol,
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: AsterConstants.menta.withValues(alpha: isDark ? 0.20 : 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AsterConstants.menta.withValues(alpha: 0.42),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const InsightCoinIcon(size: 18),
+                            const SizedBox(width: 8),
+                            Text(
+                              ctx.tr('+{amount} Insights', {'amount': achievement.rewardInsights}),
+                              style: GoogleFonts.manrope(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: isDark ? Colors.white : AsterConstants.textDark,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          key: Key('achievement_modal_claim_${achievement.id}'),
+                          onPressed: alreadyClaimed
+                              ? () => Navigator.of(modalContext).pop()
+                              : () {
+                                  ShopService.instance.claimAchievementReward(
+                                    achievementId: achievement.id,
+                                    title: achievement.title,
+                                    amount: achievement.rewardInsights,
+                                  );
+                                  Navigator.of(modalContext).pop();
+                                },
+                          icon: Icon(
+                            alreadyClaimed ? Icons.check_circle_rounded : Icons.redeem_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            alreadyClaimed
+                                ? ctx.tr('Recompensa já resgatada')
+                                : ctx.tr('Resgatar Recompensa'),
+                            style: GoogleFonts.manrope(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: alreadyClaimed ? AsterConstants.menta : AsterConstants.lavanda,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(modalContext).pop();
+                          _activeTabNotifier.value = 12;
+                          _loadedTabs.add(12);
+                        },
+                        child: Text(
+                          ctx.tr('Ver todas as conquistas no Perfil'),
+                          style: GoogleFonts.manrope(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: mutedCol,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         );
       },
     );

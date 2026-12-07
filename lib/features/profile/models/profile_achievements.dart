@@ -114,6 +114,36 @@ class ProfileAchievementsCatalog {
     );
   }
 
+  static List<ProfileAchievementStatus> evaluateUnlocked({
+    required bool hasStudied,
+    required int streakDays,
+    required int weeklyMinutes,
+    required int questions,
+    required int exams,
+    required int flashcardsAndNotes,
+    required int eloIndex,
+    required String eloName,
+    required int top3Finishes,
+    required bool hasTeamOrFriend,
+    required bool hasCustomIdentity,
+    required Color primaryCol,
+  }) {
+    return _buildList(
+      hasStudied: hasStudied,
+      streakDays: streakDays,
+      weeklyMinutes: weeklyMinutes,
+      questions: questions,
+      exams: exams,
+      flashcardsAndNotes: flashcardsAndNotes,
+      eloIndex: eloIndex,
+      eloName: eloName,
+      top3Finishes: top3Finishes,
+      hasTeamOrFriend: hasTeamOrFriend,
+      hasCustomIdentity: hasCustomIdentity,
+      primaryCol: primaryCol,
+    ).where((a) => a.unlocked).toList();
+  }
+
   static List<ProfileAchievementStatus> _buildList({
     required bool hasStudied,
     required int streakDays,
