@@ -13,7 +13,12 @@ class RankingService {
   RankingService._();
   static final RankingService instance = RankingService._();
 
-  static const String _storageKey = 'noesis_ranking_state_v1';
+  static const String _storageKeyPrefix = 'noesis_ranking_state_v1';
+
+  static String _storageKeyForUser(String? userId) {
+    final clean = userId?.trim() ?? '';
+    return clean.isEmpty ? '${_storageKeyPrefix}_guest' : '${_storageKeyPrefix}_$clean';
+  }
   static const int _bracketSize = 12;
 
   static DateTime Function() _clock = DateTime.now;
@@ -105,13 +110,16 @@ class RankingService {
     _loaded = true;
 
     final now = referenceDate ?? _clock();
+    final uid = SupabaseService.currentEffectiveUserId;
     _activeWeekId = weekIdForDate(now);
+    bool hasLocalState = false;
 
     try {
-      final raw = await local_store.readSavedExamsRaw(_storageKey);
+      final raw = await local_store.readSavedExamsRaw(_storageKeyForUser(uid));
       if (raw != null && raw.trim().isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
+          hasLocalState = true;
           _currentEloIndex = ((decoded['current_elo_index'] as num?)?.toInt() ?? 0)
               .clamp(0, RankingEloCatalog.tiers.length - 1);
           _bestEloIndex = ((decoded['best_elo_index'] as num?)?.toInt() ?? _currentEloIndex)
@@ -135,6 +143,33 @@ class RankingService {
         }
       }
     } catch (_) {}
+
+    // Hidrata do perfil remoto (Supabase) quando não há estado local (ex.: novo navegador/Web)
+    // para nunca sobrescrever o Elo salvo na nuvem com 0 (Faísca).
+    if (SupabaseService.currentUser != null) {
+      try {
+        final profile = SupabaseService.userProfileNotifier.value ??
+            await SupabaseService.loadFullProfile();
+        final stats = profile?['stats'] is Map
+            ? Map<String, dynamic>.from(profile!['stats'] as Map)
+            : const <String, dynamic>{};
+        final remoteElo = (stats['noesis_ranking_elo_index'] as num?)?.toInt();
+        final remoteWeek = (stats['noesis_ranking_week_id'] ?? '').toString().trim();
+        if (!hasLocalState && remoteElo != null) {
+          _currentEloIndex = remoteElo.clamp(0, RankingEloCatalog.tiers.length - 1);
+          _bestEloIndex = ((stats['noesis_ranking_best_elo_index'] as num?)?.toInt() ?? _currentEloIndex)
+              .clamp(_currentEloIndex, RankingEloCatalog.tiers.length - 1);
+          _retentionStreakWeeks = (stats['noesis_ranking_retention_streak'] as num?)?.toInt() ?? 0;
+          _accumulatedRankingScore = (stats['noesis_ranking_accumulated_score'] as num?)?.toInt() ?? 0;
+          if (remoteWeek.isNotEmpty) {
+            _activeWeekId = remoteWeek;
+          }
+          _storedWeekInsights = (stats['noesis_ranking_weekly_insights'] as num?)?.toInt() ?? 0;
+          _storedWeekMinutes = (stats['noesis_ranking_weekly_minutes'] as num?)?.toInt() ?? 0;
+          _storedStreakDays = (stats['noesis_ranking_streak_days'] as num?)?.toInt() ?? 0;
+        }
+      } catch (_) {}
+    }
 
     await syncCurrentUserProgress(referenceDate: now);
   }
@@ -247,11 +282,17 @@ class RankingService {
       streakDays: _storedStreakDays,
     );
 
+    final remotePeers = await _loadRemoteCompetitors(
+      weekId: closedWeekId,
+      eloIndex: prevElo,
+      excludeUserId: uid,
+    );
+
     final bracket = _assembleLeagueBracket(
       weekId: closedWeekId,
       eloIndex: prevElo,
       currentUser: snapshotUser,
-      remoteCompetitors: const [],
+      remoteCompetitors: remotePeers,
     );
 
     final idx = bracket.indexWhere((c) => c.isCurrentUser);
@@ -259,7 +300,9 @@ class RankingService {
     final zone = zoneForRank(finalRank, total: bracket.length, tier: tier);
 
     int nextElo = prevElo;
-    if (zone == RankingZone.promotion && prevElo < RankingEloCatalog.tiers.length - 1) {
+    if (zone == RankingZone.promotion &&
+        _storedWeekInsights > 0 &&
+        prevElo < RankingEloCatalog.tiers.length - 1) {
       nextElo = prevElo + 1;
     } else if (zone == RankingZone.demotion && prevElo > 0) {
       nextElo = prevElo - 1;
@@ -488,7 +531,7 @@ class RankingService {
   Future<void> _persist({Map<String, dynamic>? profile}) async {
     try {
       await local_store.writeSavedExamsRaw(
-        _storageKey,
+        _storageKeyForUser(SupabaseService.currentEffectiveUserId),
         jsonEncode({
           'current_elo_index': _currentEloIndex,
           'best_elo_index': _bestEloIndex,
@@ -513,6 +556,7 @@ class RankingService {
             ? Map<String, dynamic>.from(loadedProfile!['stats'] as Map)
             : <String, dynamic>{};
         currentStats['noesis_ranking_elo_index'] = _currentEloIndex;
+        currentStats['noesis_ranking_best_elo_index'] = _bestEloIndex;
         currentStats['noesis_ranking_weekly_insights'] = _storedWeekInsights;
         currentStats['noesis_ranking_week_id'] = _activeWeekId;
         currentStats['noesis_ranking_weekly_minutes'] = _storedWeekMinutes;

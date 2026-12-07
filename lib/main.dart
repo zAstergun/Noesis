@@ -508,6 +508,8 @@ class _RootScreenState extends State<RootScreen> {
         NoesisCrmService.instance.onAuthChanged();
         if (newSession != null || RootScreen.bypassAuthForTesting) {
           unawaited(_initializeUserContext(forceShopReload: true));
+        } else {
+          unawaited(RankingService.instance.init(force: true));
         }
       }
     });
@@ -529,6 +531,7 @@ class _RootScreenState extends State<RootScreen> {
       ShopService.instance.init(force: forceShopReload),
     ]);
     if (mounted) {
+      await RankingService.instance.init(force: true);
       await NotificationsService.instance.refresh();
     }
   }
