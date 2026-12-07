@@ -261,7 +261,7 @@ class NoesisCrmService {
       'os': os,
       'browser': kIsWeb ? 'Web (Flutter)' : 'App Nativo ($os)',
       'device': isMobile ? 'Mobile' : 'Desktop',
-      'app_version': '1.0.1+2',
+      'app_version': '1.0.2+3',
     };
   }
 
