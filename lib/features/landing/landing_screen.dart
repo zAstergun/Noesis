@@ -46,7 +46,7 @@ class _LandingScreenState extends State<LandingScreen> {
   static const String _githubUrl = 'https://github.com/zAstergun/Noesis';
   static const String _windowsSetupUrl = AsterConstants.windowsDesktopDownloadUrl;
   static const String _androidApkUrl =
-      'https://github.com/zAstergun/Noesis/releases/download/v1.0.0/noesis-v1.0.0-android.apk';
+      'https://github.com/zAstergun/Noesis/releases/download/v1.0.1/noesis-v1.0.1-android.apk';
 
   late final ValueNotifier<String> _demoThemeIdNotifier =
       ValueNotifier<String>(AsterTheme.activeThemeIdNotifier.value);
@@ -1128,7 +1128,7 @@ class _LandingScreenState extends State<LandingScreen> {
               borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
             ),
             child: Text(
-              context.tr('PLATAFORMAS & DOWNLOADS · v1.0.0'),
+              context.tr('PLATAFORMAS & DOWNLOADS · v1.0.1'),
               style: GoogleFonts.jetBrainsMono(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
