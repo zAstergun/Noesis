@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -21,6 +22,9 @@ import 'features/landing/landing_screen.dart';
 import 'features/tracker/tracker_screen.dart';
 import 'features/calendar/calendar_screen.dart';
 import 'features/ai_agent/ai_assistant_screen.dart';
+import 'features/quizzes/data/saved_exams_store_stub.dart'
+    if (dart.library.io) 'features/quizzes/data/saved_exams_store_io.dart'
+    if (dart.library.js_interop) 'features/quizzes/data/saved_exams_store_web.dart' as local_store;
 import 'features/quizzes/quiz_screen.dart';
 import 'features/flashcards/flashcards_screen.dart';
 import 'features/notebooks/notebooks_screen.dart';
@@ -361,6 +365,63 @@ class _RootScreenState extends State<RootScreen> {
   bool _isCheckingEmailBanner = false;
   String? _dismissedAnnouncementFingerprint;
   final Set<String> _dismissedCrmNoticeIds = <String>{};
+
+  static String _dismissedBannersStorageKey(String? userId) {
+    final clean = userId?.trim() ?? '';
+    return clean.isEmpty
+        ? 'noesis_dismissed_crm_banners_v1_guest'
+        : 'noesis_dismissed_crm_banners_v1_$clean';
+  }
+
+  Future<void> _loadDismissedBanners(String? userId) async {
+    final targetKey = _dismissedBannersStorageKey(userId);
+    try {
+      final raw = await local_store.readSavedExamsRaw(targetKey);
+      if (!mounted || _dismissedBannersStorageKey(_session?.user.id) != targetKey) {
+        return;
+      }
+      String? fp;
+      final ids = <String>{};
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final rawFp = decoded['announcement_fingerprint']?.toString();
+          if (rawFp != null && rawFp.isNotEmpty) {
+            fp = rawFp;
+          }
+          final rawIds = decoded['notice_ids'];
+          if (rawIds is List) {
+            for (final e in rawIds) {
+              final s = e.toString().trim();
+              if (s.isNotEmpty) ids.add(s);
+            }
+          }
+        }
+      }
+      setState(() {
+        _dismissedAnnouncementFingerprint = fp;
+        _dismissedCrmNoticeIds
+          ..clear()
+          ..addAll(ids);
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveDismissedBanners(String? userId) async {
+    try {
+      final idsList = _dismissedCrmNoticeIds.toList();
+      final trimmedIds = idsList.length > 200
+          ? idsList.sublist(idsList.length - 200)
+          : idsList;
+      await local_store.writeSavedExamsRaw(
+        _dismissedBannersStorageKey(userId),
+        jsonEncode({
+          'announcement_fingerprint': _dismissedAnnouncementFingerprint,
+          'notice_ids': trimmedIds,
+        }),
+      );
+    } catch (_) {}
+  }
   StreamSubscription<AuthState>? _authSubscription;
   StreamSubscription<List<Map<String, dynamic>>>? _studySessionsSubscription;
   Session? _session;
@@ -436,10 +497,13 @@ class _RootScreenState extends State<RootScreen> {
         setState(() {
           _session = newSession;
           _dismissedEmailBanner = false;
+          _dismissedAnnouncementFingerprint = null;
+          _dismissedCrmNoticeIds.clear();
           if (newSession == null) {
             _showAuthScreen = !RootScreen._isWebEntry;
           }
         });
+        unawaited(_loadDismissedBanners(newSession?.user.id));
         NotificationsService.instance.handleAuthUserChanged(newSession?.user.id);
         NoesisCrmService.instance.onAuthChanged();
         if (newSession != null || RootScreen.bypassAuthForTesting) {
@@ -455,6 +519,7 @@ class _RootScreenState extends State<RootScreen> {
     if (_session != null || RootScreen.bypassAuthForTesting) {
       unawaited(_initializeUserContext());
     }
+    unawaited(_loadDismissedBanners(_session?.user.id));
   }
 
   Future<void> _initializeUserContext({bool forceShopReload = false}) async {
@@ -1271,9 +1336,12 @@ class _RootScreenState extends State<RootScreen> {
           IconButton(
             tooltip: context.tr('Dispensar aviso'),
             onPressed: onDismiss ??
-                () => setState(() {
-                  _dismissedAnnouncementFingerprint = announcement.fingerprint;
-                }),
+                () {
+                  setState(() {
+                    _dismissedAnnouncementFingerprint = announcement.fingerprint;
+                  });
+                  unawaited(_saveDismissedBanners(_session?.user.id));
+                },
             padding: const EdgeInsets.all(4),
             constraints: const BoxConstraints(),
             splashRadius: 16,
@@ -1854,9 +1922,12 @@ class _RootScreenState extends State<RootScreen> {
                     context: context,
                     announcement: urgentNotice.toAnnouncement(),
                     isWideScreen: isWideScreen,
-                    onDismiss: () => setState(() {
-                      _dismissedCrmNoticeIds.add(urgentNotice.id);
-                    }),
+                    onDismiss: () {
+                      setState(() {
+                        _dismissedCrmNoticeIds.add(urgentNotice.id);
+                      });
+                      unawaited(_saveDismissedBanners(_session?.user.id));
+                    },
                   );
                 },
               ),
