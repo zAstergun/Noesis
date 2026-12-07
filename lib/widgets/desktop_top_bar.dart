@@ -6,6 +6,7 @@ import '../core/constants.dart';
 import '../core/desktop_updater_service.dart';
 import '../core/desktop_window_service.dart';
 import '../core/localization/noesis_l10n.dart';
+import '../core/noesis_crm_service.dart';
 import '../core/notifications_service.dart';
 import '../core/shop_service.dart';
 import '../core/supabase_service.dart';
@@ -96,7 +97,12 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
   }
 
   Future<void> _openDesktopDownload() async {
-    final uri = Uri.tryParse(AsterConstants.windowsDesktopDownloadUrl);
+    final vc = NoesisCrmService.instance.configNotifier.value.versionControl;
+    final remoteUrl = (vc['download_url'] ?? '').toString().trim();
+    final effectiveUrl = remoteUrl.toLowerCase().endsWith('.exe')
+        ? remoteUrl
+        : AsterConstants.windowsDesktopDownloadUrl;
+    final uri = Uri.tryParse(effectiveUrl);
     if (uri == null) return;
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
