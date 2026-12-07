@@ -1156,7 +1156,45 @@ class _RootScreenState extends State<RootScreen> {
                                               ],
                                             ],
                                           ),
-                                          const SizedBox(height: 3),
+                                          if (item.highlightBadge != null &&
+                                              item.highlightBadge!.isNotEmpty) ...[
+                                            const SizedBox(height: 5),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 3.5,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: itemColor.withValues(alpha: 0.14),
+                                                borderRadius: BorderRadius.circular(8),
+                                                border: Border.all(
+                                                  color: itemColor.withValues(alpha: 0.42),
+                                                ),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.auto_awesome_rounded,
+                                                    size: 12,
+                                                    color: itemColor,
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Flexible(
+                                                    child: Text(
+                                                      item.highlightBadge!,
+                                                      style: GoogleFonts.manrope(
+                                                        fontSize: 11,
+                                                        fontWeight: FontWeight.w800,
+                                                        color: textCol,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                          const SizedBox(height: 4),
                                           Text(
                                             item.message,
                                             style: GoogleFonts.manrope(
