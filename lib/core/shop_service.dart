@@ -129,6 +129,7 @@ class ShopService {
   int _softCapHalfCarry = 0; // resto de 0,5 Insight em unidades inteiras de meios-pontos
   int _eloBonusTenthCarry = 0; // resto decimal (0..9 décimos) do bônus percentual de Elo
   int _totalQuizQuestionsAnswered = 0;
+  DateTime? _cosmeticsUpdatedAt;
   bool _loaded = false;
   bool _listeningVip = false;
   int _resetEpoch = 0;
@@ -414,9 +415,14 @@ class ShopService {
           final savedBanner = (map['equipped_banner_id'] ?? '').toString().trim();
           final savedFrame = (map['equipped_frame_id'] ?? '').toString().trim();
           final savedTitle = (map['equipped_title_id'] ?? '').toString().trim();
+          final savedCosmeticsUpdatedAt =
+              (map['cosmetics_updated_at'] ?? '').toString().trim();
           if (savedBanner.isNotEmpty) equippedBannerIdNotifier.value = savedBanner;
           if (savedFrame.isNotEmpty) equippedFrameIdNotifier.value = savedFrame;
           if (savedTitle.isNotEmpty) equippedTitleIdNotifier.value = savedTitle;
+          if (savedCosmeticsUpdatedAt.isNotEmpty) {
+            _cosmeticsUpdatedAt = DateTime.tryParse(savedCosmeticsUpdatedAt);
+          }
 
           // Migra temas desbloqueados legados sem entrada de compra no ledger
           final legacyThemes = (map['unlocked_themes'] as List?) ?? const [];
@@ -514,14 +520,17 @@ class ShopService {
         }
       }
 
-      // Sincroniza datas protegidas pelos Selos de Consistência entre Web, Desktop e Mobile (APK)
-      await _syncProtectedStreakDatesWithCloud(user.id);
+      // Sincroniza datas protegidas e cosméticos equipados entre Web, Desktop e Mobile (APK)
+      await _syncProfileStatsWithCloud(user.id);
     } catch (e) {
       debugPrint('ShopService: falha ao sincronizar ledger com Supabase: $e');
     }
   }
 
-  Future<void> _syncProtectedStreakDatesWithCloud(String userId) async {
+  Future<void> _syncProfileStatsWithCloud(
+    String userId, {
+    bool pushCosmetics = false,
+  }) async {
     try {
       final profile = await SupabaseService.client
           .from('profiles')
@@ -531,6 +540,11 @@ class ShopService {
       final currentStats = profile != null && profile['stats'] is Map
           ? Map<String, dynamic>.from(profile['stats'] as Map)
           : <String, dynamic>{};
+
+      bool dirtyLocal = false;
+      bool dirtyRemote = false;
+
+      // 1. Datas protegidas pelos Selos de Consistência
       final rawRemote = currentStats['noesis_protected_streak_dates'];
       final remoteDates = <DateTime>{};
       if (rawRemote is List) {
@@ -547,11 +561,53 @@ class ShopService {
       final localOnly = _protectedStreakDates.difference(remoteDates);
       if (_protectedStreakDates.length != beforeCount) {
         _recomputeFromLedger();
-        await _persist();
+        dirtyLocal = true;
       }
       if (localOnly.isNotEmpty) {
         currentStats['noesis_protected_streak_dates'] =
             _protectedStreakDates.map((d) => _isoDate(d)).toList()..sort();
+        dirtyRemote = true;
+      }
+
+      // 2. Cosméticos equipados (capa, moldura, título) com last-write-wins por timestamp
+      final remoteBanner = (currentStats['noesis_equipped_banner_id'] ?? '').toString().trim();
+      final remoteFrame = (currentStats['noesis_equipped_frame_id'] ?? '').toString().trim();
+      final remoteTitle = (currentStats['noesis_equipped_title_id'] ?? '').toString().trim();
+      final remoteUpdatedAt = DateTime.tryParse(
+        (currentStats['noesis_equipped_cosmetics_updated_at'] ?? '').toString().trim(),
+      );
+      final hasRemoteCosmetics =
+          remoteBanner.isNotEmpty || remoteFrame.isNotEmpty || remoteTitle.isNotEmpty;
+
+      final localUpdatedAt = _cosmeticsUpdatedAt;
+      final shouldPullRemoteCosmetics = !pushCosmetics &&
+          hasRemoteCosmetics &&
+          (localUpdatedAt == null ||
+              (remoteUpdatedAt != null && remoteUpdatedAt.isAfter(localUpdatedAt)));
+
+      final shouldPushLocalCosmetics = pushCosmetics ||
+          (localUpdatedAt != null &&
+              (remoteUpdatedAt == null || localUpdatedAt.isAfter(remoteUpdatedAt)));
+
+      if (shouldPullRemoteCosmetics) {
+        if (remoteBanner.isNotEmpty) equippedBannerIdNotifier.value = remoteBanner;
+        if (remoteFrame.isNotEmpty) equippedFrameIdNotifier.value = remoteFrame;
+        if (remoteTitle.isNotEmpty) equippedTitleIdNotifier.value = remoteTitle;
+        _cosmeticsUpdatedAt = remoteUpdatedAt ?? DateTime.now().toUtc();
+        dirtyLocal = true;
+      } else if (shouldPushLocalCosmetics) {
+        final stamp = (_cosmeticsUpdatedAt ?? DateTime.now().toUtc()).toUtc().toIso8601String();
+        currentStats['noesis_equipped_banner_id'] = equippedBannerIdNotifier.value;
+        currentStats['noesis_equipped_frame_id'] = equippedFrameIdNotifier.value;
+        currentStats['noesis_equipped_title_id'] = equippedTitleIdNotifier.value;
+        currentStats['noesis_equipped_cosmetics_updated_at'] = stamp;
+        dirtyRemote = true;
+      }
+
+      if (dirtyLocal) {
+        await _persist();
+      }
+      if (dirtyRemote) {
         await SupabaseService.client
             .from('profiles')
             .update({
@@ -646,6 +702,7 @@ class ShopService {
           'equipped_banner_id': equippedBannerIdNotifier.value,
           'equipped_frame_id': equippedFrameIdNotifier.value,
           'equipped_title_id': equippedTitleIdNotifier.value,
+          'cosmetics_updated_at': _cosmeticsUpdatedAt?.toUtc().toIso8601String(),
         }),
       );
     } catch (_) {}
@@ -1126,7 +1183,12 @@ class ShopService {
         equippedTitleIdNotifier.value = itemId;
         break;
     }
+    _cosmeticsUpdatedAt = DateTime.now().toUtc();
     await _persist();
+    final user = SupabaseService.currentUser;
+    if (user != null) {
+      unawaited(_syncProfileStatsWithCloud(user.id, pushCosmetics: true));
+    }
   }
 
   /// Compra (com Insights) ou libera via VIP e equipa um item cosmético do Perfil.
@@ -1318,7 +1380,7 @@ class ShopService {
     await _persist();
     final user = SupabaseService.currentUser;
     if (user != null) {
-      unawaited(_syncProtectedStreakDatesWithCloud(user.id));
+      unawaited(_syncProfileStatsWithCloud(user.id));
     }
     return gapToProtect.length;
   }
