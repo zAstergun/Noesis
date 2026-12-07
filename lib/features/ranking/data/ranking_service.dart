@@ -95,7 +95,9 @@ class RankingService {
     if (_listeningShop) return;
     _listeningShop = true;
     ShopService.instance.transactionsNotifier.addListener(_onUpstreamChanged);
+    ShopService.instance.equippedBannerIdNotifier.addListener(_onUpstreamChanged);
     ShopService.instance.equippedFrameIdNotifier.addListener(_onUpstreamChanged);
+    ShopService.instance.equippedTitleIdNotifier.addListener(_onUpstreamChanged);
     SupabaseService.userProfileNotifier.addListener(_onUpstreamChanged);
   }
 
@@ -563,13 +565,16 @@ class RankingService {
             : <String, dynamic>{};
         currentStats['noesis_ranking_elo_index'] = _currentEloIndex;
         currentStats['noesis_ranking_best_elo_index'] = _bestEloIndex;
+        currentStats['noesis_ranking_top3_finishes'] = _top3Finishes;
         currentStats['noesis_ranking_weekly_insights'] = _storedWeekInsights;
         currentStats['noesis_ranking_week_id'] = _activeWeekId;
         currentStats['noesis_ranking_weekly_minutes'] = _storedWeekMinutes;
         currentStats['noesis_ranking_streak_days'] = _storedStreakDays;
         currentStats['noesis_ranking_retention_streak'] = _retentionStreakWeeks;
         currentStats['noesis_ranking_accumulated_score'] = _accumulatedRankingScore;
+        currentStats['noesis_equipped_banner_id'] = ShopService.instance.equippedBannerIdNotifier.value;
         currentStats['noesis_equipped_frame_id'] = ShopService.instance.equippedFrameIdNotifier.value;
+        currentStats['noesis_equipped_title_id'] = ShopService.instance.equippedTitleIdNotifier.value;
         await SupabaseService.client
             .from('profiles')
             .update({

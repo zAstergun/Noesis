@@ -74,33 +74,41 @@ class _PublicUserProfileDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final social = SocialConnectionsService.instance;
-    final elo = profile.elo;
     final primaryCol = AsterTheme.primary(context);
     final cardCol = isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard;
-    final formattedWeeklyTime = DashboardAnalytics.formatReadableDuration(profile.weeklyMinutes);
-    final streakLabel = profile.streakDays == 1
-        ? NoesisL10n.tr('{count} dia', {'count': profile.streakDays})
-        : NoesisL10n.tr('{count} dias', {'count': profile.streakDays});
 
-    return Dialog(
-      key: const Key('public_profile_modal'),
-      backgroundColor: cardCol,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AsterConstants.radiusLarge),
-        side: BorderSide(
-          color: (isDark ? Colors.white : elo.badgeColor).withValues(alpha: isDark ? 0.08 : 0.16),
-          width: 1,
-        ),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 500),
-        child: ValueListenableBuilder<SocialGraphState>(
-          valueListenable: social.stateNotifier,
-          builder: (context, state, _) {
-            final isFollowing = social.isFollowing(profile.userId, username: profile.username);
-            final followsMe = social.followsCurrentUser(profile.userId, username: profile.username);
-            final isMutual = social.isMutualConnection(profile.userId, username: profile.username);
+    return ValueListenableBuilder<SocialGraphState>(
+      valueListenable: social.stateNotifier,
+      builder: (context, state, _) {
+        final effectiveProfile = profile.isCurrentUser
+            ? state.currentUserProfile
+            : (state.directory.where((p) => p.userId == profile.userId).firstOrNull ?? profile);
+        final elo = effectiveProfile.elo;
+        final formattedWeeklyTime =
+            DashboardAnalytics.formatReadableDuration(effectiveProfile.weeklyMinutes);
+        final streakLabel = effectiveProfile.streakDays == 1
+            ? NoesisL10n.tr('{count} dia', {'count': effectiveProfile.streakDays})
+            : NoesisL10n.tr('{count} dias', {'count': effectiveProfile.streakDays});
+
+        return Dialog(
+          key: const Key('public_profile_modal'),
+          backgroundColor: cardCol,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AsterConstants.radiusLarge),
+            side: BorderSide(
+              color: (isDark ? Colors.white : elo.badgeColor).withValues(alpha: isDark ? 0.08 : 0.16),
+              width: 1,
+            ),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: Builder(
+              builder: (context) {
+                final profile = effectiveProfile;
+                final isFollowing = social.isFollowing(profile.userId, username: profile.username);
+                final followsMe = social.followsCurrentUser(profile.userId, username: profile.username);
+                final isMutual = social.isMutualConnection(profile.userId, username: profile.username);
 
             final allGroups = StudyGroupsService.instance.groupsNotifier.value;
             final uid = StudyGroupsService.currentUserId;
@@ -439,6 +447,7 @@ class _PublicUserProfileDialog extends StatelessWidget {
                         // ─── Carreira Noética (espelhando o Perfil) ───
                         _buildCareerSection(
                           context,
+                          profile: profile,
                           primaryCol: primaryCol,
                           isDark: isDark,
                         ),
@@ -447,6 +456,7 @@ class _PublicUserProfileDialog extends StatelessWidget {
                         // ─── Conquistas & Insígnias em Destaque ───
                         _buildMilestonesSection(
                           context,
+                          profile: profile,
                           primaryCol: primaryCol,
                           isDark: isDark,
                           groupsCount: sharedOrActiveGroups.length,
@@ -457,6 +467,7 @@ class _PublicUserProfileDialog extends StatelessWidget {
                           const SizedBox(height: 10),
                           _buildHighlightsSection(
                             context,
+                            profile: profile,
                             primaryCol: primaryCol,
                             isDark: isDark,
                             groups: sharedOrActiveGroups,
@@ -579,9 +590,11 @@ class _PublicUserProfileDialog extends StatelessWidget {
                 ],
               ),
             );
-          },
-        ),
-      ),
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -727,6 +740,7 @@ class _PublicUserProfileDialog extends StatelessWidget {
 
   Widget _buildCareerSection(
     BuildContext context, {
+    required PublicUserProfile profile,
     required Color primaryCol,
     required bool isDark,
   }) {
@@ -834,6 +848,7 @@ class _PublicUserProfileDialog extends StatelessWidget {
 
   Widget _buildMilestonesSection(
     BuildContext context, {
+    required PublicUserProfile profile,
     required Color primaryCol,
     required bool isDark,
     required int groupsCount,
@@ -939,6 +954,7 @@ class _PublicUserProfileDialog extends StatelessWidget {
 
   Widget _buildHighlightsSection(
     BuildContext context, {
+    required PublicUserProfile profile,
     required Color primaryCol,
     required bool isDark,
     required List<StudyGroup> groups,

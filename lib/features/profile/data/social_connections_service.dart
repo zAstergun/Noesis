@@ -157,12 +157,18 @@ class SocialConnectionsService {
           isVip: map['is_vip'] == true,
           isCurrentUser: id == currentUid,
           eloIndex: (stats['noesis_ranking_elo_index'] as num?)?.toInt() ?? 0,
+          bestEloIndex: (stats['noesis_ranking_best_elo_index'] as num?)?.toInt(),
+          top3Finishes: (stats['noesis_ranking_top3_finishes'] as num?)?.toInt() ?? 0,
+          accumulatedScore: (stats['noesis_ranking_accumulated_score'] as num?)?.toInt() ?? 0,
           weeklyInsights: (stats['noesis_ranking_weekly_insights'] as num?)?.toInt() ?? 0,
           weeklyMinutes: (stats['noesis_ranking_weekly_minutes'] as num?)?.toInt() ?? 0,
           streakDays: (stats['noesis_ranking_streak_days'] as num?)?.toInt() ?? 0,
           followersCount: (stats['noesis_followers_count'] as num?)?.toInt() ?? 0,
           followingCount: remoteFollowing.length,
           followsCurrentUser: followsMe,
+          equippedBannerId: stats['noesis_equipped_banner_id']?.toString(),
+          equippedFrameId: stats['noesis_equipped_frame_id']?.toString(),
+          equippedTitleId: stats['noesis_equipped_title_id']?.toString(),
         ),
       );
     }
@@ -250,7 +256,7 @@ class SocialConnectionsService {
     final byHandle = <String, PublicUserProfile>{};
     final byId = <String, PublicUserProfile>{};
 
-    void mergeProfile(PublicUserProfile candidate) {
+    void mergeProfile(PublicUserProfile candidate, {bool authoritative = false}) {
       if (candidate.userId == currentUser.userId || candidate.isCurrentUser) return;
       final cleanHandle = SupabaseService.sanitizeUsername(candidate.username);
       final followsMe = candidate.followsCurrentUser ||
@@ -264,18 +270,40 @@ class SocialConnectionsService {
               displayName: candidate.displayName.isNotEmpty ? candidate.displayName : existing.displayName,
               avatarUrl: candidate.avatarUrl ?? existing.avatarUrl,
               bio: (candidate.bio ?? '').isNotEmpty ? candidate.bio : existing.bio,
-              isVip: existing.isVip || candidate.isVip,
-              eloIndex: candidate.eloIndex > existing.eloIndex ? candidate.eloIndex : existing.eloIndex,
-              weeklyInsights: candidate.weeklyInsights > existing.weeklyInsights
+              isVip: authoritative ? candidate.isVip : (existing.isVip || candidate.isVip),
+              eloIndex: authoritative
+                  ? candidate.eloIndex
+                  : (candidate.eloIndex > existing.eloIndex ? candidate.eloIndex : existing.eloIndex),
+              bestEloIndex: candidate.bestEloIndex ?? existing.bestEloIndex,
+              top3Finishes: authoritative
+                  ? candidate.top3Finishes
+                  : (candidate.top3Finishes > existing.top3Finishes ? candidate.top3Finishes : existing.top3Finishes),
+              accumulatedScore: authoritative
+                  ? candidate.accumulatedScore
+                  : (candidate.accumulatedScore > existing.accumulatedScore
+                      ? candidate.accumulatedScore
+                      : existing.accumulatedScore),
+              weeklyInsights: authoritative
                   ? candidate.weeklyInsights
-                  : existing.weeklyInsights,
-              weeklyMinutes: candidate.weeklyMinutes > existing.weeklyMinutes
+                  : (candidate.weeklyInsights > existing.weeklyInsights
+                      ? candidate.weeklyInsights
+                      : existing.weeklyInsights),
+              weeklyMinutes: authoritative
                   ? candidate.weeklyMinutes
-                  : existing.weeklyMinutes,
-              streakDays: candidate.streakDays > existing.streakDays
+                  : (candidate.weeklyMinutes > existing.weeklyMinutes
+                      ? candidate.weeklyMinutes
+                      : existing.weeklyMinutes),
+              streakDays: authoritative
                   ? candidate.streakDays
-                  : existing.streakDays,
+                  : (candidate.streakDays > existing.streakDays
+                      ? candidate.streakDays
+                      : existing.streakDays),
+              followersCount: authoritative ? candidate.followersCount : existing.followersCount,
+              followingCount: authoritative ? candidate.followingCount : existing.followingCount,
               followsCurrentUser: existing.followsCurrentUser || followsMe,
+              equippedBannerId: candidate.equippedBannerId ?? existing.equippedBannerId,
+              equippedFrameId: candidate.equippedFrameId ?? existing.equippedFrameId,
+              equippedTitleId: candidate.equippedTitleId ?? existing.equippedTitleId,
             );
 
       byId[enriched.userId] = enriched;
@@ -299,8 +327,9 @@ class SocialConnectionsService {
           weeklyInsights: c.weeklyInsights,
           weeklyMinutes: c.weeklyMinutes,
           streakDays: c.streakDays,
-          followersCount: 18 + (c.eloIndex * 7),
-          followingCount: 14 + (c.eloIndex * 4),
+          equippedFrameId: c.equippedFrameId,
+          followersCount: c.userId.startsWith('league_') ? 18 + (c.eloIndex * 7) : 0,
+          followingCount: c.userId.startsWith('league_') ? 14 + (c.eloIndex * 4) : 0,
         ),
       );
     }
@@ -319,16 +348,16 @@ class SocialConnectionsService {
             isVip: m.isVip,
             weeklyInsights: m.insightsScore,
             weeklyMinutes: m.weeklyMinutes,
-            followersCount: 12,
-            followingCount: 10,
+            followersCount: 0,
+            followingCount: 0,
           ),
         );
       }
     }
 
-    // 4. Perfis remotos do Supabase
+    // 4. Perfis remotos do Supabase (fonte autoritativa)
     for (final r in _remoteProfiles) {
-      mergeProfile(r);
+      mergeProfile(r, authoritative: true);
     }
 
     // 5. Perfis adicionados localmente / em testes
