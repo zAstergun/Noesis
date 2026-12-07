@@ -28,10 +28,12 @@ class TrackerScreen extends StatefulWidget {
   State<TrackerScreen> createState() => _TrackerScreenState();
 }
 
-class _TrackerScreenState extends State<TrackerScreen> {
+class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserver {
   // ─── Estado do Cronômetro / Sessão Ativa ───
   Timer? _timer;
   int _secondsElapsed = 0;
+  int _baseSecondsElapsed = 0;
+  DateTime? _timerStartedAt;
   late final ValueNotifier<int> _secondsNotifier;
   late final ValueNotifier<bool> _isTimerRunningNotifier;
   late final ValueNotifier<String> _activeSubjectNotifier;
@@ -59,6 +61,7 @@ class _TrackerScreenState extends State<TrackerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _secondsNotifier = ValueNotifier<int>(_secondsElapsed);
     _isTimerRunningNotifier = ValueNotifier<bool>(_isTimerRunning);
     _activeSubjectNotifier = ValueNotifier<String>(_activeSubject);
@@ -122,17 +125,37 @@ class _TrackerScreenState extends State<TrackerScreen> {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncTimerFromClock();
+    }
+  }
+
+  void _syncTimerFromClock() {
+    if (!_isTimerRunning || _timerStartedAt == null) return;
+    final elapsed = _baseSecondsElapsed + DateTime.now().difference(_timerStartedAt!).inSeconds;
+    if (elapsed != _secondsElapsed) {
+      _secondsElapsed = elapsed;
+      _secondsNotifier.value = _secondsElapsed;
+    }
+  }
+
   void _startTimer() {
+    _baseSecondsElapsed = _secondsElapsed;
+    _timerStartedAt = DateTime.now();
     _isTimerRunning = true;
     _isTimerRunningNotifier.value = true;
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      _secondsElapsed++;
-      _secondsNotifier.value = _secondsElapsed;
+      _syncTimerFromClock();
     });
   }
 
   void _pauseTimer() {
+    _syncTimerFromClock();
+    _baseSecondsElapsed = _secondsElapsed;
+    _timerStartedAt = null;
     _timer?.cancel();
     _isTimerRunning = false;
     _isTimerRunningNotifier.value = false;
@@ -140,6 +163,8 @@ class _TrackerScreenState extends State<TrackerScreen> {
 
   void _resetTimer() {
     _timer?.cancel();
+    _timerStartedAt = null;
+    _baseSecondsElapsed = 0;
     _secondsElapsed = 0;
     _secondsNotifier.value = 0;
     _isTimerRunning = false;
@@ -150,6 +175,7 @@ class _TrackerScreenState extends State<TrackerScreen> {
   }
 
   void _recordLap() {
+    _syncTimerFromClock();
     final formatted =
         '${_formatHours(_secondsElapsed)}:${_formatMinutes(_secondsElapsed)}:${_formatSecs(_secondsElapsed)}';
     final now = TimeOfDay.now();
@@ -182,6 +208,7 @@ class _TrackerScreenState extends State<TrackerScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     RootScreen.activeTabListenable?.removeListener(_onRootTabChanged);
     _timer?.cancel();
     _secondsNotifier.dispose();
