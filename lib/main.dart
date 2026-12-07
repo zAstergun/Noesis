@@ -1559,6 +1559,8 @@ class _RootScreenState extends State<RootScreen> {
             tooltip: context.tr('Dispensar aviso'),
             onPressed: onDismiss ??
                 () {
+                  NotificationsService.instance
+                      .dismissBanner('announcement:${announcement.fingerprint}');
                   setState(() {
                     _dismissedAnnouncementFingerprint = announcement.fingerprint;
                   });
@@ -2121,38 +2123,49 @@ class _RootScreenState extends State<RootScreen> {
               },
             ),
 
-            if (remoteConfig.announcement.enabled &&
-                (remoteConfig.announcement.title.isNotEmpty ||
-                    remoteConfig.announcement.message.isNotEmpty) &&
-                _dismissedAnnouncementFingerprint !=
-                    remoteConfig.announcement.fingerprint)
-              _buildRemoteAnnouncementBanner(
-                context: context,
-                announcement: remoteConfig.announcement,
-                isWideScreen: isWideScreen,
-              )
-            else
-              ValueListenableBuilder<List<NoesisCrmNotice>>(
-                valueListenable: NoesisCrmService.instance.noticesNotifier,
-                builder: (context, notices, _) {
-                  final urgentNotice = notices
-                      .where((n) => n.tone == 'urgent' || n.tone == 'warning')
-                      .where((n) => !_dismissedCrmNoticeIds.contains(n.id))
-                      .firstOrNull;
-                  if (urgentNotice == null) return const SizedBox.shrink();
+            ValueListenableBuilder<Set<String>>(
+              valueListenable: NotificationsService.instance.dismissedBannerKeysNotifier,
+              builder: (context, dismissedBannerKeys, _) {
+                final annKey = 'announcement:${remoteConfig.announcement.fingerprint}';
+                if (remoteConfig.announcement.enabled &&
+                    (remoteConfig.announcement.title.isNotEmpty ||
+                        remoteConfig.announcement.message.isNotEmpty) &&
+                    _dismissedAnnouncementFingerprint !=
+                        remoteConfig.announcement.fingerprint &&
+                    !dismissedBannerKeys.contains(annKey)) {
                   return _buildRemoteAnnouncementBanner(
                     context: context,
-                    announcement: urgentNotice.toAnnouncement(),
+                    announcement: remoteConfig.announcement,
                     isWideScreen: isWideScreen,
-                    onDismiss: () {
-                      setState(() {
-                        _dismissedCrmNoticeIds.add(urgentNotice.id);
-                      });
-                      unawaited(_saveDismissedBanners(_session?.user.id));
-                    },
                   );
-                },
-              ),
+                }
+                return ValueListenableBuilder<List<NoesisCrmNotice>>(
+                  valueListenable: NoesisCrmService.instance.noticesNotifier,
+                  builder: (context, notices, _) {
+                    final urgentNotice = notices
+                        .where((n) => n.tone == 'urgent' || n.tone == 'warning')
+                        .where((n) =>
+                            !_dismissedCrmNoticeIds.contains(n.id) &&
+                            !dismissedBannerKeys.contains('notice:${n.id}'))
+                        .firstOrNull;
+                    if (urgentNotice == null) return const SizedBox.shrink();
+                    return _buildRemoteAnnouncementBanner(
+                      context: context,
+                      announcement: urgentNotice.toAnnouncement(),
+                      isWideScreen: isWideScreen,
+                      onDismiss: () {
+                        NotificationsService.instance
+                            .dismissBanner('notice:${urgentNotice.id}');
+                        setState(() {
+                          _dismissedCrmNoticeIds.add(urgentNotice.id);
+                        });
+                        unawaited(_saveDismissedBanners(_session?.user.id));
+                      },
+                    );
+                  },
+                );
+              },
+            ),
 
             if (!_dismissedEmailBanner &&
                 SupabaseService.shouldShowEmailVerificationReminder)

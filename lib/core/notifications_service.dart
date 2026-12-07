@@ -100,10 +100,14 @@ class NotificationsService {
 
   final ValueNotifier<List<NoesisNotification>> notificationsNotifier =
       ValueNotifier<List<NoesisNotification>>(const []);
+  final ValueNotifier<Set<String>> dismissedBannerKeysNotifier =
+      ValueNotifier<Set<String>>(const {});
 
   final Set<String> _readIds = {};
   final Set<String> _dismissedIds = {};
+  final Set<String> _dismissedBannerKeys = {};
   DateTime? _stateUpdatedAt;
+  DateTime? _lastRemoteStateSyncAt;
   bool _stateLoaded = false;
   String? _stateUserId;
   String? _streamUserId;
@@ -129,7 +133,10 @@ class NotificationsService {
     if (_stateUserId != normalized) {
       _readIds.clear();
       _dismissedIds.clear();
+      _dismissedBannerKeys.clear();
+      dismissedBannerKeysNotifier.value = const {};
       _stateUpdatedAt = null;
+      _lastRemoteStateSyncAt = null;
       _stateLoaded = false;
       _stateUserId = normalized;
       _mutationEpoch++;
@@ -199,13 +206,19 @@ class NotificationsService {
     }
   }
 
-  static ({Set<String> readIds, Set<String> dismissedIds, DateTime? updatedAt})?
-      _parseStateMap(dynamic decoded) {
+  static ({
+    Set<String> readIds,
+    Set<String> dismissedIds,
+    Set<String> dismissedBannerKeys,
+    DateTime? updatedAt,
+  })? _parseStateMap(dynamic decoded) {
     if (decoded is! Map) return null;
     final reads = <String>{};
     final dismissed = <String>{};
+    final banners = <String>{};
     final rawReads = decoded['read_ids'];
     final rawDismissed = decoded['dismissed_ids'];
+    final rawBanners = decoded['dismissed_banner_keys'];
     if (rawReads is List) {
       for (final e in rawReads) {
         final s = e.toString().trim();
@@ -218,9 +231,75 @@ class NotificationsService {
         if (s.isNotEmpty) dismissed.add(s);
       }
     }
+    if (rawBanners is List) {
+      for (final e in rawBanners) {
+        final s = e.toString().trim();
+        if (s.isNotEmpty) banners.add(s);
+      }
+    }
     final rawTs = decoded['updated_at']?.toString();
     final updatedAt = rawTs != null ? DateTime.tryParse(rawTs)?.toUtc() : null;
-    return (readIds: reads, dismissedIds: dismissed, updatedAt: updatedAt);
+    return (
+      readIds: reads,
+      dismissedIds: dismissed,
+      dismissedBannerKeys: banners,
+      updatedAt: updatedAt,
+    );
+  }
+
+  bool isBannerDismissed(String key) => _dismissedBannerKeys.contains(key);
+
+  void dismissBanner(String key) {
+    final clean = key.trim();
+    if (clean.isEmpty) return;
+    if (_dismissedBannerKeys.add(clean)) {
+      _mutationEpoch++;
+      dismissedBannerKeysNotifier.value = Set<String>.from(_dismissedBannerKeys);
+      _persistState();
+    }
+  }
+
+  /// Sincroniza com a nuvem para refletir notificações/banners lidos ou fechados em outro dispositivo.
+  Future<void> syncRemoteState({bool refreshAfter = true}) async {
+    final targetUid = SupabaseService.currentEffectiveUserId;
+    if (targetUid == null) return;
+    await _ensureStateLoaded();
+    try {
+      final remoteMap = await SupabaseService.loadNotificationsState();
+      if (SupabaseService.currentEffectiveUserId != targetUid) return;
+      _lastRemoteStateSyncAt = DateTime.now().toUtc();
+      final remote = _parseStateMap(remoteMap);
+      if (remote == null) return;
+
+      final prevReads = _readIds.length;
+      final prevDismissed = _dismissedIds.length;
+      final prevBanners = _dismissedBannerKeys.length;
+      _readIds.addAll(remote.readIds);
+      _dismissedIds.addAll(remote.dismissedIds);
+      _dismissedBannerKeys.addAll(remote.dismissedBannerKeys);
+
+      final changed = _readIds.length != prevReads ||
+          _dismissedIds.length != prevDismissed ||
+          _dismissedBannerKeys.length != prevBanners;
+      if (changed) {
+        dismissedBannerKeysNotifier.value = Set<String>.from(_dismissedBannerKeys);
+        try {
+          await local_store.writeSavedExamsRaw(
+            _storageKeyForUser(targetUid),
+            jsonEncode({
+              'read_ids': _readIds.toList(),
+              'dismissed_ids': _dismissedIds.toList(),
+              'dismissed_banner_keys': _dismissedBannerKeys.toList(),
+              if (_stateUpdatedAt != null)
+                'updated_at': _stateUpdatedAt!.toIso8601String(),
+            }),
+          );
+        } catch (_) {}
+        if (refreshAfter) {
+          await refresh();
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _ensureStateLoaded() async {
@@ -228,7 +307,10 @@ class NotificationsService {
     if (_stateUserId != targetUid) {
       _readIds.clear();
       _dismissedIds.clear();
+      _dismissedBannerKeys.clear();
+      dismissedBannerKeysNotifier.value = const {};
       _stateUpdatedAt = null;
+      _lastRemoteStateSyncAt = null;
       _stateLoaded = false;
       _stateUserId = targetUid;
       _mutationEpoch++;
@@ -258,22 +340,33 @@ class NotificationsService {
   Future<void> _loadStateForUser(String? targetUid) async {
     final loadEpoch = _mutationEpoch;
 
-    ({Set<String> readIds, Set<String> dismissedIds, DateTime? updatedAt})? localState;
+    ({
+      Set<String> readIds,
+      Set<String> dismissedIds,
+      Set<String> dismissedBannerKeys,
+      DateTime? updatedAt,
+    })? localState;
     try {
       String? raw = await local_store.readSavedExamsRaw(_storageKeyForUser(targetUid));
       if ((raw == null || raw.trim().isEmpty) && targetUid == null) {
         raw = await local_store.readSavedExamsRaw(_stateStorageKey);
       }
-      if (raw != null && raw.trim().isNotEmpty) {
+      if (raw != null && raw.trim().isEmpty == false) {
         localState = _parseStateMap(jsonDecode(raw));
       }
     } catch (_) {}
 
-    ({Set<String> readIds, Set<String> dismissedIds, DateTime? updatedAt})? remoteState;
+    ({
+      Set<String> readIds,
+      Set<String> dismissedIds,
+      Set<String> dismissedBannerKeys,
+      DateTime? updatedAt,
+    })? remoteState;
     if (targetUid != null) {
       try {
         final remoteMap = await SupabaseService.loadNotificationsState();
         remoteState = _parseStateMap(remoteMap);
+        _lastRemoteStateSyncAt = DateTime.now().toUtc();
       } catch (_) {}
     }
 
@@ -292,7 +385,12 @@ class NotificationsService {
       return;
     }
 
-    ({Set<String> readIds, Set<String> dismissedIds, DateTime? updatedAt})? resolved;
+    ({
+      Set<String> readIds,
+      Set<String> dismissedIds,
+      Set<String> dismissedBannerKeys,
+      DateTime? updatedAt,
+    })? resolved;
     bool shouldWriteLocal = false;
     bool shouldWriteRemote = false;
 
@@ -309,18 +407,25 @@ class NotificationsService {
       final localIsNewer = localTs != null &&
           (remoteTs == null || localTs.isAfter(remoteTs));
       final mergedDismissed = <String>{...remoteState.dismissedIds, ...localState.dismissedIds};
+      final mergedBanners = <String>{
+        ...remoteState.dismissedBannerKeys,
+        ...localState.dismissedBannerKeys,
+      };
       resolved = (
         readIds: mergedReads,
         dismissedIds: mergedDismissed,
+        dismissedBannerKeys: mergedBanners,
         updatedAt: localIsNewer ? localTs : remoteTs,
       );
       if (mergedReads.length != remoteState.readIds.length ||
           mergedDismissed.length != remoteState.dismissedIds.length ||
+          mergedBanners.length != remoteState.dismissedBannerKeys.length ||
           localIsNewer) {
         shouldWriteRemote = targetUid != null;
       }
       if (mergedReads.length != localState.readIds.length ||
           mergedDismissed.length != localState.dismissedIds.length ||
+          mergedBanners.length != localState.dismissedBannerKeys.length ||
           !localIsNewer) {
         shouldWriteLocal = true;
       }
@@ -334,15 +439,20 @@ class NotificationsService {
         _dismissedIds
           ..clear()
           ..addAll(resolved.dismissedIds);
+        _dismissedBannerKeys
+          ..clear()
+          ..addAll(resolved.dismissedBannerKeys);
         _stateUpdatedAt = resolved.updatedAt;
       } else {
         _readIds.addAll(resolved.readIds);
         if (_restoredInEpoch != _mutationEpoch) {
           _dismissedIds.addAll(resolved.dismissedIds);
         }
+        _dismissedBannerKeys.addAll(resolved.dismissedBannerKeys);
         shouldWriteRemote = true;
         shouldWriteLocal = true;
       }
+      dismissedBannerKeysNotifier.value = Set<String>.from(_dismissedBannerKeys);
     }
 
     _stateUserId = targetUid;
@@ -357,6 +467,7 @@ class NotificationsService {
           jsonEncode({
             'read_ids': _readIds.toList(),
             'dismissed_ids': _dismissedIds.toList(),
+            'dismissed_banner_keys': _dismissedBannerKeys.toList(),
             if (_stateUpdatedAt != null)
               'updated_at': _stateUpdatedAt!.toIso8601String(),
           }),
@@ -396,6 +507,7 @@ class NotificationsService {
     final payload = <String, dynamic>{
       'read_ids': _readIds.toList(),
       'dismissed_ids': _dismissedIds.toList(),
+      'dismissed_banner_keys': _dismissedBannerKeys.toList(),
       'updated_at': _stateUpdatedAt!.toIso8601String(),
     };
     final encoded = jsonEncode(payload);
@@ -468,6 +580,11 @@ class NotificationsService {
     }
 
     await _ensureStateLoaded();
+    if (uidAtStart != null &&
+        (_lastRemoteStateSyncAt == null ||
+            DateTime.now().toUtc().difference(_lastRemoteStateSyncAt!).inSeconds >= 30)) {
+      await syncRemoteState(refreshAfter: false);
+    }
     await ShopService.instance.init();
     final now = referenceDate ?? DateTime.now();
 
