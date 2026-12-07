@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../core/constants.dart';
+import '../core/desktop_updater_service.dart';
 import '../core/desktop_window_service.dart';
 import '../core/localization/noesis_l10n.dart';
 import '../core/notifications_service.dart';
 import '../core/shop_service.dart';
 import '../core/supabase_service.dart';
 import '../core/theme.dart';
+import 'desktop_update_dialog.dart';
 import 'noesis_logo.dart';
 import 'vip_privileges.dart';
 
@@ -191,6 +193,43 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
           ),
 
           if (widget.showWorkspaceControls) ...[
+            if (!kIsWeb && DesktopUpdaterService.instance.isSupported)
+              ValueListenableBuilder<DesktopUpdateInfo?>(
+                valueListenable: DesktopUpdaterService.instance.availableUpdateNotifier,
+                builder: (context, updateInfo, _) {
+                  if (updateInfo == null || !updateInfo.hasUpdate) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: _NoesisTopPillButton(
+                      key: const Key('top_bar_update_desktop_button'),
+                      tooltip: context.tr('Atualizar para v{ver}', {'ver': updateInfo.latestVersion}),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      onTap: () => showDesktopUpdateModal(context),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.system_update_alt_rounded,
+                            size: 14.5,
+                            color: AsterConstants.menta,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            context.tr('Atualizar v{ver}', {'ver': updateInfo.latestVersion}),
+                            style: GoogleFonts.manrope(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: iconColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
             if (kIsWeb) ...[
               _NoesisTopPillButton(
                 key: const Key('top_bar_download_desktop_button'),

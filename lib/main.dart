@@ -9,6 +9,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'core/constants.dart';
+import 'core/desktop_updater_service.dart';
 import 'core/desktop_window_service.dart';
 import 'core/localization/noesis_l10n.dart';
 import 'core/localization/noesis_locale_service.dart';
@@ -40,6 +41,7 @@ import 'features/study_groups/study_groups_screen.dart';
 import 'features/study_log/study_log_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'widgets/desktop_top_bar.dart';
+import 'widgets/desktop_update_dialog.dart';
 import 'widgets/insight_gain_toast_overlay.dart';
 import 'widgets/insight_icon.dart';
 import 'widgets/noesis_logo.dart';
@@ -517,12 +519,22 @@ class _RootScreenState extends State<RootScreen> {
     NotificationsService.instance.handleAuthUserChanged(_session?.user.id);
     NotificationsService.instance.start();
     if (!RootScreen.bypassAuthForTesting) {
-      unawaited(NoesisCrmService.instance.start());
+      unawaited(NoesisCrmService.instance.start().then((_) => _checkForDesktopUpdates()));
     }
     if (_session != null || RootScreen.bypassAuthForTesting) {
       unawaited(_initializeUserContext());
     }
     unawaited(_loadDismissedBanners(_session?.user.id));
+  }
+
+  bool _shownStartupUpdateModal = false;
+
+  Future<void> _checkForDesktopUpdates() async {
+    if (!DesktopUpdaterService.instance.isSupported) return;
+    final info = await DesktopUpdaterService.instance.checkForUpdates(silent: true);
+    if (!mounted || _shownStartupUpdateModal || info == null || !info.hasUpdate) return;
+    _shownStartupUpdateModal = true;
+    await showDesktopUpdateModal(context);
   }
 
   Future<void> _initializeUserContext({bool forceShopReload = false}) async {
