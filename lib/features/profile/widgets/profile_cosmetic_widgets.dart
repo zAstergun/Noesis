@@ -116,7 +116,8 @@ class ProfileFramedAvatar extends StatelessWidget {
         child: GroupMemberAvatar(
           displayName: displayName,
           avatarUrl: avatarUrl,
-          isVip: isVip,
+          isVip: false,
+          showBorderRing: false,
           radius: radius,
         ),
       ),

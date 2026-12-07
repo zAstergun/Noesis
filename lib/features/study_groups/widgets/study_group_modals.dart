@@ -2626,6 +2626,7 @@ class GroupMemberAvatar extends StatelessWidget {
   final bool isVip;
   final double radius;
   final bool showVipBadge;
+  final bool showBorderRing;
   final VoidCallback? onTap;
   final Key? avatarKey;
 
@@ -2636,6 +2637,7 @@ class GroupMemberAvatar extends StatelessWidget {
     this.isVip = false,
     this.radius = 18,
     this.showVipBadge = false,
+    this.showBorderRing = true,
     this.onTap,
     this.avatarKey,
   });
@@ -2646,29 +2648,33 @@ class GroupMemberAvatar extends StatelessWidget {
     final provider = buildAvatarImageProvider(avatarUrl);
     final initials = _initialsForName(displayName);
 
-    final circle = VipAvatarCircle(
-      isVip: isVip,
-      showBadge: showVipBadge,
-      badgeSize: VipBadgeSize.xs,
-      fallbackBorderColor: AsterTheme.surfaceInset(context),
-      borderWidth: isVip ? 2.0 : 1.0,
-      child: CircleAvatar(
-        radius: radius,
-        backgroundColor: primaryCol.withValues(alpha: 0.14),
-        backgroundImage: provider,
-        onBackgroundImageError: provider != null ? (_, _) {} : null,
-        child: provider == null
-            ? Text(
-                initials,
-                style: GoogleFonts.manrope(
-                  fontSize: radius * 0.68,
-                  fontWeight: FontWeight.w800,
-                  color: primaryCol,
-                ),
-              )
-            : null,
-      ),
+    final avatar = CircleAvatar(
+      radius: radius,
+      backgroundColor: primaryCol.withValues(alpha: 0.14),
+      backgroundImage: provider,
+      onBackgroundImageError: provider != null ? (_, _) {} : null,
+      child: provider == null
+          ? Text(
+              initials,
+              style: GoogleFonts.manrope(
+                fontSize: radius * 0.68,
+                fontWeight: FontWeight.w800,
+                color: primaryCol,
+              ),
+            )
+          : null,
     );
+
+    final circle = showBorderRing
+        ? VipAvatarCircle(
+            isVip: isVip,
+            showBadge: showVipBadge,
+            badgeSize: VipBadgeSize.xs,
+            fallbackBorderColor: AsterTheme.surfaceInset(context),
+            borderWidth: isVip ? 2.0 : 1.0,
+            child: avatar,
+          )
+        : avatar;
 
     if (onTap == null) {
       return avatarKey != null ? KeyedSubtree(key: avatarKey, child: circle) : circle;
