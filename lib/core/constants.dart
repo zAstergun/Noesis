@@ -18,8 +18,19 @@ class AsterConstants {
       'https://api.github.com/repos/zAstergun/Noesis/releases/latest';
   static const String githubReleasesPageUrl =
       'https://github.com/zAstergun/Noesis/releases/latest';
-  static const String windowsDesktopDownloadUrl =
-      'https://github.com/zAstergun/Noesis/releases/download/v1.0.1/noesis-v1.0.1-windows-x64-setup.exe';
+
+  static String windowsDownloadUrlFor(String version) {
+    final clean = version.trim().replaceFirst(RegExp(r'^[vV]'), '');
+    return 'https://github.com/zAstergun/Noesis/releases/download/v$clean/noesis-v$clean-windows-x64-setup.exe';
+  }
+
+  static String androidDownloadUrlFor(String version) {
+    final clean = version.trim().replaceFirst(RegExp(r'^[vV]'), '');
+    return 'https://github.com/zAstergun/Noesis/releases/download/v$clean/noesis-v$clean-android.apk';
+  }
+
+  static String get windowsDesktopDownloadUrl => windowsDownloadUrlFor(appVersion);
+  static String get androidApkDownloadUrl => androidDownloadUrlFor(appVersion);
 
   // ─── Paleta de Cores Oficial: Aster Soft Clay ───
   // Fundo ambiente suave (Nevoa)

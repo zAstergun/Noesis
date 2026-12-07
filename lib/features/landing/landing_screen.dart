@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants.dart';
+import '../../core/desktop_updater_service.dart';
 import '../../core/desktop_window_service.dart';
 import '../../core/localization/noesis_l10n.dart';
 import '../../core/localization/noesis_locale_service.dart';
+import '../../core/noesis_crm_service.dart';
 import '../../core/theme.dart';
 import '../../widgets/country_flag_icon.dart';
 import '../../widgets/desktop_top_bar.dart';
@@ -44,9 +46,23 @@ class _LandingScreenState extends State<LandingScreen> {
   final GlobalKey _platformsKey = GlobalKey();
 
   static const String _githubUrl = 'https://github.com/zAstergun/Noesis';
-  static const String _windowsSetupUrl = AsterConstants.windowsDesktopDownloadUrl;
-  static const String _androidApkUrl =
-      'https://github.com/zAstergun/Noesis/releases/download/v1.0.1/noesis-v1.0.1-android.apk';
+
+  String _resolveEffectiveReleaseVersion(NoesisRemotePlatformConfig cfg) {
+    final remote = (cfg.versionControl['latest_version'] ?? '').toString().trim();
+    if (remote.isNotEmpty &&
+        DesktopUpdaterService.compareVersions(remote, AsterConstants.appVersion) >= 0) {
+      return remote.replaceFirst(RegExp(r'^[vV]'), '');
+    }
+    return AsterConstants.appVersion;
+  }
+
+  String _resolveWindowsDownloadUrl(NoesisRemotePlatformConfig cfg, String effectiveVersion) {
+    final remoteUrl = (cfg.versionControl['download_url'] ?? '').toString().trim();
+    if (remoteUrl.toLowerCase().endsWith('.exe')) {
+      return remoteUrl;
+    }
+    return AsterConstants.windowsDownloadUrlFor(effectiveVersion);
+  }
 
   late final ValueNotifier<String> _demoThemeIdNotifier =
       ValueNotifier<String>(AsterTheme.activeThemeIdNotifier.value);
@@ -1118,9 +1134,15 @@ class _LandingScreenState extends State<LandingScreen> {
                   horizontal: isCompact ? 22 : 44,
                   vertical: isCompact ? 42 : 64,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
+                child: ValueListenableBuilder<NoesisRemotePlatformConfig>(
+                  valueListenable: NoesisCrmService.instance.configNotifier,
+                  builder: (context, remoteConfig, _) {
+                    final effectiveVersion = _resolveEffectiveReleaseVersion(remoteConfig);
+                    final windowsUrl = _resolveWindowsDownloadUrl(remoteConfig, effectiveVersion);
+                    final androidUrl = AsterConstants.androidDownloadUrlFor(effectiveVersion);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
@@ -1128,7 +1150,7 @@ class _LandingScreenState extends State<LandingScreen> {
               borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
             ),
             child: Text(
-              context.tr('PLATAFORMAS & DOWNLOADS · v1.0.1'),
+              '${context.tr('PLATAFORMAS & DOWNLOADS')} · v$effectiveVersion',
               style: GoogleFonts.jetBrainsMono(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -1247,22 +1269,22 @@ class _LandingScreenState extends State<LandingScreen> {
                   liftY: -4.0,
                   child: _DownloadOptionCard(
                     icon: Icons.desktop_windows_rounded,
-                    badge: 'x64 · ~13,0 MB',
+                    badge: 'v$effectiveVersion · x64',
                     title: 'Windows Desktop',
                     subtitle: context.tr('Instalador oficial (.exe) com atalho automático e desinstalador.'),
                     ctaLabel: context.tr('Baixar Instalador Windows (.exe)'),
-                    onTap: () => _openExternalUrl(_windowsSetupUrl),
+                    onTap: () => _openExternalUrl(windowsUrl),
                   ),
                 );
                 final androidCard = LandingHoverLift(
                   liftY: -4.0,
                   child: _DownloadOptionCard(
                     icon: Icons.android_rounded,
-                    badge: 'v1.0.0 · ~70,6 MB',
+                    badge: 'v$effectiveVersion · ~80,9 MB',
                     title: 'Android APK',
                     subtitle: context.tr('Instalador direto oficial para estudar no celular ou tablet.'),
                     ctaLabel: context.tr('Baixar APK Android'),
-                    onTap: () => _openExternalUrl(_androidApkUrl),
+                    onTap: () => _openExternalUrl(androidUrl),
                   ),
                 );
 
@@ -1310,7 +1332,9 @@ class _LandingScreenState extends State<LandingScreen> {
                 ],
               ),
                 ],
-              ),
+              );
+                  },
+                ),
             ),
             ),
           ],
