@@ -95,6 +95,7 @@ class RankingService {
     if (_listeningShop) return;
     _listeningShop = true;
     ShopService.instance.transactionsNotifier.addListener(_onUpstreamChanged);
+    ShopService.instance.equippedFrameIdNotifier.addListener(_onUpstreamChanged);
     SupabaseService.userProfileNotifier.addListener(_onUpstreamChanged);
   }
 
@@ -222,6 +223,7 @@ class RankingService {
       bio: bio,
       isVip: isVip,
       isCurrentUser: true,
+      equippedFrameId: ShopService.instance.equippedFrameIdNotifier.value,
       eloIndex: _currentEloIndex,
       weeklyInsights: weeklyInsights,
       weeklyMinutes: weeklyMinutes,
@@ -424,6 +426,7 @@ class RankingService {
             avatarUrl: map['avatar_url']?.toString(),
             bio: map['bio']?.toString(),
             isVip: map['is_vip'] == true,
+            equippedFrameId: stats['noesis_equipped_frame_id']?.toString(),
             eloIndex: remoteElo,
             weeklyInsights: remoteInsights,
             weeklyMinutes: (stats['noesis_ranking_weekly_minutes'] as num?)?.toInt() ?? 0,
@@ -566,6 +569,7 @@ class RankingService {
         currentStats['noesis_ranking_streak_days'] = _storedStreakDays;
         currentStats['noesis_ranking_retention_streak'] = _retentionStreakWeeks;
         currentStats['noesis_ranking_accumulated_score'] = _accumulatedRankingScore;
+        currentStats['noesis_equipped_frame_id'] = ShopService.instance.equippedFrameIdNotifier.value;
         await SupabaseService.client
             .from('profiles')
             .update({

@@ -14,6 +14,7 @@ import '../../flashcards/models/flashcard_model.dart';
 import '../../notebooks/models/notebook_model.dart';
 import '../../notebooks/notebooks_screen.dart';
 import '../../profile/data/social_connections_service.dart';
+import '../../profile/models/profile_cosmetics.dart';
 import '../../profile/models/user_profile_model.dart';
 import '../../quizzes/data/saved_exams_repository.dart';
 import '../../roadmaps/models/roadmap_model.dart';
@@ -2627,6 +2628,7 @@ class GroupMemberAvatar extends StatelessWidget {
   final double radius;
   final bool showVipBadge;
   final bool showBorderRing;
+  final String? frameId;
   final VoidCallback? onTap;
   final Key? avatarKey;
 
@@ -2638,6 +2640,7 @@ class GroupMemberAvatar extends StatelessWidget {
     this.radius = 18,
     this.showVipBadge = false,
     this.showBorderRing = true,
+    this.frameId,
     this.onTap,
     this.avatarKey,
   });
@@ -2665,13 +2668,22 @@ class GroupMemberAvatar extends StatelessWidget {
           : null,
     );
 
+    final frame = ProfileCosmeticsCatalog.equippedFrameFor(frameId);
+    final frameColors = frame != null
+        ? (frame.gradientColors.length >= 2
+            ? frame.gradientColors
+            : [frame.accentColor, frame.accentColor.withValues(alpha: 0.65)])
+        : null;
+
     final circle = showBorderRing
         ? VipAvatarCircle(
             isVip: isVip,
             showBadge: showVipBadge,
             badgeSize: VipBadgeSize.xs,
             fallbackBorderColor: AsterTheme.surfaceInset(context),
-            borderWidth: isVip ? 2.0 : 1.0,
+            borderWidth: frame != null ? 2.4 : (isVip ? 2.0 : 1.0),
+            customGradientColors: frameColors,
+            customGlowColor: frame?.accentColor,
             child: avatar,
           )
         : avatar;

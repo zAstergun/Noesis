@@ -42,6 +42,7 @@ class RankingCompetitor {
     this.bio,
     this.isVip = false,
     this.isCurrentUser = false,
+    this.equippedFrameId,
     required this.eloIndex,
     required this.weeklyInsights,
     this.weeklyMinutes = 0,
@@ -55,6 +56,7 @@ class RankingCompetitor {
   final String? bio;
   final bool isVip;
   final bool isCurrentUser;
+  final String? equippedFrameId;
   final int eloIndex;
   final int weeklyInsights;
   final int weeklyMinutes;
@@ -70,6 +72,7 @@ class RankingCompetitor {
     String? avatarUrl,
     String? bio,
     bool? isVip,
+    String? equippedFrameId,
   }) {
     return RankingCompetitor(
       userId: userId,
@@ -79,6 +82,7 @@ class RankingCompetitor {
       bio: bio ?? this.bio,
       isVip: isVip ?? this.isVip,
       isCurrentUser: isCurrentUser,
+      equippedFrameId: equippedFrameId ?? this.equippedFrameId,
       eloIndex: eloIndex ?? this.eloIndex,
       weeklyInsights: weeklyInsights ?? this.weeklyInsights,
       weeklyMinutes: weeklyMinutes ?? this.weeklyMinutes,
