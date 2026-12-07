@@ -229,7 +229,8 @@ class ShopService {
   }
 
   /// Soma de Insights conquistados na semana atual (segunda 00:00 até agora),
-  /// excluindo bônus inicial de boas-vindas, prêmios semanais de fechamento e descontos na Loja.
+  /// excluindo bônus inicial de boas-vindas, prêmios semanais de fechamento, conquistas
+  /// e recompensas/ajustes enviados pelo painel CRM.
   int get weeklyEarnedInsights => weeklyEarnedInsightsAt(_clock());
 
   int weeklyEarnedInsightsAt(DateTime referenceDate) {
@@ -241,7 +242,10 @@ class ShopService {
       if (tx.amount <= 0) continue;
       if (tx.source == 'welcome' ||
           tx.source == 'ranking_reward' ||
-          tx.source == 'achievement') {
+          tx.source == 'achievement' ||
+          tx.source == 'crm_reward' ||
+          tx.source == 'crm_admin' ||
+          tx.id.startsWith('crm_')) {
         continue;
       }
       if (!tx.createdAt.isBefore(monday) && !tx.createdAt.isAfter(sundayEnd)) {
