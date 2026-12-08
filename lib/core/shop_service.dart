@@ -141,7 +141,9 @@ class ShopService {
   }
 
   void _onVipStatusChanged() {
-    if (SupabaseService.isCurrentUserVip && _loaded) {
+    if (!_loaded) return;
+    _recomputeFromLedger();
+    if (SupabaseService.isCurrentUserVip) {
       unawaited(grantMonthlyVipStreakProtectorsIfEligible());
     }
   }
@@ -332,6 +334,7 @@ class ShopService {
   void _recomputeFromLedger() {
     int sum = 0;
     int purchasedProtectors = 0;
+    int refundedProtectors = 0;
     final unlocked = <String>{defaultFreeThemeId};
     final unlockedProfile = <String>{
       ProfileCosmeticsCatalog.defaultBannerId,
@@ -349,6 +352,11 @@ class ShopService {
         if (itemId.isNotEmpty) unlockedProfile.add(itemId);
       } else if (tx.source == 'purchase' && tx.reference == 'streak_protector') {
         purchasedProtectors++;
+      } else if (tx.source == 'crm_admin' &&
+          tx.reference == 'streak_protector_refund' &&
+          tx.amount > 0) {
+        refundedProtectors +=
+            tx.amount ~/ InsightsEconomyConfig.streakProtectorPrice;
       } else if (tx.source == 'achievement' && tx.reference.startsWith('achievement:')) {
         final achId = tx.reference.substring('achievement:'.length).trim();
         if (achId.isNotEmpty) claimedAch.add(achId);
@@ -358,8 +366,10 @@ class ShopService {
     unlockedThemesNotifier.value = unlocked;
     unlockedProfileItemsNotifier.value = unlockedProfile;
     claimedAchievementsNotifier.value = claimedAch;
-    final remainingProtectors = purchasedProtectors - _protectedStreakDates.length;
-    streakProtectorsNotifier.value = remainingProtectors < 0 ? 0 : remainingProtectors;
+    final netProtectors = purchasedProtectors - refundedProtectors;
+    final remainingProtectors = netProtectors - _protectedStreakDates.length;
+    streakProtectorsNotifier.value =
+        remainingProtectors.clamp(0, maxStreakProtectors);
 
     final sorted = List<ShopTransaction>.from(_ledger)
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
