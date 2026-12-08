@@ -72,4 +72,4 @@ Name: "{autoprograms}\Noesis"; Filename: "{app}\noesis.exe"
 Name: "{autodesktop}\Noesis"; Filename: "{app}\noesis.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\noesis.exe"; Description: "{cm:LaunchProgram,Noesis}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\noesis.exe"; Description: "{cm:LaunchProgram,Noesis}"; Flags: nowait postinstall

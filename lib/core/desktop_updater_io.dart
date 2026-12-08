@@ -55,6 +55,7 @@ Future<void> launchInstallerAndExit(String installerPath) async {
       '/SILENT',
       '/SUPPRESSMSGBOXES',
       '/CLOSEAPPLICATIONS',
+      '/NORESTART',
     ],
     mode: ProcessStartMode.detached,
   );
