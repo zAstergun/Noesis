@@ -433,6 +433,8 @@ class _RootScreenState extends State<RootScreen> {
   int _currentStreakDays = 0;
 
   final Set<int> _loadedTabs = {0};
+  final GlobalKey _tabsWorkspaceKey = GlobalKey();
+  bool _lastWideScreen = true;
 
   Widget _buildScreen(int index) {
     switch (index) {
@@ -1736,8 +1738,14 @@ class _RootScreenState extends State<RootScreen> {
       );
     }
 
-        final screenWidth = MediaQuery.sizeOf(context).width;
-        final isWideScreen = screenWidth >= 900;
+        final rawScreenWidth = MediaQuery.sizeOf(context).width;
+        if (rawScreenWidth > 0) {
+          _lastWideScreen = rawScreenWidth >= 900;
+        }
+        final isWideScreen = rawScreenWidth > 0 ? (rawScreenWidth >= 900) : _lastWideScreen;
+        final screenWidth = rawScreenWidth > 0
+            ? rawScreenWidth
+            : (_lastWideScreen ? 1280.0 : 400.0);
         final isCompactPhone = screenWidth < 380;
         final isDark = Theme.of(context).brightness == Brightness.dark;
         final rawFullName = (_userProfile?['full_name'] ?? '').toString().trim();
@@ -2178,31 +2186,34 @@ class _RootScreenState extends State<RootScreen> {
 
             // Telas do App com Offstage (apenas a aba ativa executa layout/paint)
             Expanded(
-              child: ValueListenableBuilder<int>(
-                valueListenable: _activeTabNotifier,
-                builder: (context, activeIndex, _) {
-                  _loadedTabs.add(activeIndex);
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      for (int index = 0; index < 14; index++)
-                        if (_loadedTabs.contains(index))
-                          Positioned.fill(
-                            child: Offstage(
-                              offstage: index != activeIndex,
-                              child: TickerMode(
-                                enabled: index == activeIndex,
-                                child: RepaintBoundary(
-                                  child: NoesisCrmService.instance.isModuleEnabledForTab(index)
-                                      ? _buildScreen(index)
-                                      : _buildModuleDisabledNotice(context, index),
+              child: KeyedSubtree(
+                key: _tabsWorkspaceKey,
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _activeTabNotifier,
+                  builder: (context, activeIndex, _) {
+                    _loadedTabs.add(activeIndex);
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        for (int index = 0; index < 14; index++)
+                          if (_loadedTabs.contains(index))
+                            Positioned.fill(
+                              child: Offstage(
+                                offstage: index != activeIndex,
+                                child: TickerMode(
+                                  enabled: index == activeIndex,
+                                  child: RepaintBoundary(
+                                    child: NoesisCrmService.instance.isModuleEnabledForTab(index)
+                                        ? _buildScreen(index)
+                                        : _buildModuleDisabledNotice(context, index),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ],
