@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -17,9 +18,88 @@ import '../../widgets/weekly_goal_dialog.dart';
 import '../flashcards/models/flashcard_model.dart';
 import '../notebooks/models/notebook_model.dart';
 import '../quizzes/data/saved_exams_repository.dart';
+import '../quizzes/data/saved_exams_store_stub.dart'
+    if (dart.library.io) '../quizzes/data/saved_exams_store_io.dart'
+    if (dart.library.js_interop) '../quizzes/data/saved_exams_store_web.dart' as local_store;
 import '../roadmaps/data/roadmaps_repository.dart';
 import '../roadmaps/models/roadmap_model.dart';
 import 'dashboard_analytics.dart';
+
+class _StudyCheckpoint {
+  const _StudyCheckpoint({
+    required this.elapsedSeconds,
+    required this.splitSeconds,
+    required this.recordedAt,
+    this.topic = '',
+    this.subject,
+  });
+
+  final int elapsedSeconds;
+  final int splitSeconds;
+  final DateTime recordedAt;
+  final String topic;
+  final String? subject;
+
+  _StudyCheckpoint copyWith({
+    int? elapsedSeconds,
+    int? splitSeconds,
+    DateTime? recordedAt,
+    String? topic,
+    String? subject,
+  }) {
+    return _StudyCheckpoint(
+      elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
+      splitSeconds: splitSeconds ?? this.splitSeconds,
+      recordedAt: recordedAt ?? this.recordedAt,
+      topic: topic ?? this.topic,
+      subject: subject ?? this.subject,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'elapsedSeconds': elapsedSeconds,
+        'splitSeconds': splitSeconds,
+        'recordedAt': recordedAt.toIso8601String(),
+        'topic': topic,
+        if (subject != null) 'subject': subject,
+      };
+
+  factory _StudyCheckpoint.fromJson(Map<String, dynamic> json) {
+    return _StudyCheckpoint(
+      elapsedSeconds: (json['elapsedSeconds'] as num?)?.toInt() ?? 0,
+      splitSeconds: (json['splitSeconds'] as num?)?.toInt() ?? 0,
+      recordedAt: DateTime.tryParse((json['recordedAt'] ?? '').toString()) ?? DateTime.now(),
+      topic: (json['topic'] ?? '').toString(),
+      subject: json['subject']?.toString(),
+    );
+  }
+}
+
+class _EditableCheckpointSegment {
+  _EditableCheckpointSegment({
+    required this.startSeconds,
+    required this.endSeconds,
+    required this.splitSeconds,
+    required String subject,
+    required String topic,
+    required int durationMinutes,
+  })  : subjectController = TextEditingController(text: subject),
+        topicController = TextEditingController(text: topic),
+        durationController = TextEditingController(text: durationMinutes.toString());
+
+  final int startSeconds;
+  final int endSeconds;
+  final int splitSeconds;
+  final TextEditingController subjectController;
+  final TextEditingController topicController;
+  final TextEditingController durationController;
+
+  void dispose() {
+    subjectController.dispose();
+    topicController.dispose();
+    durationController.dispose();
+  }
+}
 
 class TrackerScreen extends StatefulWidget {
   const TrackerScreen({super.key});
@@ -29,6 +109,8 @@ class TrackerScreen extends StatefulWidget {
 }
 
 class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserver {
+  static const String _timerDraftStorageKey = 'noesis_tracker_timer_draft_v1';
+
   // ─── Estado do Cronômetro / Sessão Ativa ───
   Timer? _timer;
   int _secondsElapsed = 0;
@@ -38,7 +120,8 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
   late final ValueNotifier<bool> _isTimerRunningNotifier;
   late final ValueNotifier<String> _activeSubjectNotifier;
   late final ValueNotifier<int> _sessionGoalMinutesNotifier;
-  final List<String> _laps = [];
+  final List<_StudyCheckpoint> _checkpoints = [];
+  bool _showCheckpointsList = true;
   bool _isTimerRunning = false;
   String _activeSubject = NoesisL10n.tr('Geral');
   int _sessionGoalMinutes = 90;
@@ -76,6 +159,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     });
 
     RootScreen.activeTabListenable?.addListener(_onRootTabChanged);
+    _restoreTimerDraft();
     _refreshEcosystemAndSubject();
   }
 
@@ -141,6 +225,78 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     }
   }
 
+  Future<void> _restoreTimerDraft() async {
+    try {
+      final raw = await local_store.readSavedExamsRaw(_timerDraftStorageKey);
+      if (raw == null || raw.trim().isEmpty || !mounted) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+
+      final baseSeconds = (decoded['baseSecondsElapsed'] as num?)?.toInt() ?? 0;
+      final startedAtStr = decoded['timerStartedAt']?.toString();
+      final startedAt = startedAtStr != null ? DateTime.tryParse(startedAtStr) : null;
+      final wasRunning = decoded['isTimerRunning'] == true && startedAt != null;
+      final savedSubject = decoded['activeSubject']?.toString().trim();
+      final savedGoal = (decoded['sessionGoalMinutes'] as num?)?.toInt();
+      final rawCheckpoints = decoded['checkpoints'] as List<dynamic>? ?? const [];
+      final restoredCheckpoints = rawCheckpoints
+          .whereType<Map>()
+          .map((e) => _StudyCheckpoint.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+
+      if (!mounted) return;
+      setState(() {
+        _baseSecondsElapsed = baseSeconds;
+        _timerStartedAt = startedAt;
+        _isTimerRunning = wasRunning;
+        _isTimerRunningNotifier.value = wasRunning;
+        if (savedSubject != null && savedSubject.isNotEmpty) {
+          _activeSubject = savedSubject;
+          _activeSubjectNotifier.value = savedSubject;
+        }
+        if (savedGoal != null && savedGoal > 0) {
+          _sessionGoalMinutes = savedGoal;
+          _sessionGoalMinutesNotifier.value = savedGoal;
+        }
+        _checkpoints
+          ..clear()
+          ..addAll(restoredCheckpoints);
+        if (wasRunning) {
+          _secondsElapsed =
+              _baseSecondsElapsed + DateTime.now().difference(startedAt).inSeconds.clamp(0, 86400 * 7);
+        } else {
+          _secondsElapsed = _baseSecondsElapsed;
+        }
+        _secondsNotifier.value = _secondsElapsed;
+      });
+
+      if (wasRunning) {
+        _timer?.cancel();
+        _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+          _syncTimerFromClock();
+        });
+      }
+    } catch (e) {
+      debugPrint('Erro ao restaurar rascunho do cronômetro: $e');
+    }
+  }
+
+  Future<void> _saveTimerDraft() async {
+    try {
+      final payload = jsonEncode({
+        'baseSecondsElapsed': _baseSecondsElapsed,
+        'timerStartedAt': _timerStartedAt?.toIso8601String(),
+        'isTimerRunning': _isTimerRunning,
+        'activeSubject': _activeSubject,
+        'sessionGoalMinutes': _sessionGoalMinutes,
+        'checkpoints': _checkpoints.map((c) => c.toJson()).toList(),
+      });
+      await local_store.writeSavedExamsRaw(_timerDraftStorageKey, payload);
+    } catch (e) {
+      debugPrint('Erro ao salvar rascunho do cronômetro: $e');
+    }
+  }
+
   void _startTimer() {
     _baseSecondsElapsed = _secondsElapsed;
     _timerStartedAt = DateTime.now();
@@ -150,6 +306,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       _syncTimerFromClock();
     });
+    _saveTimerDraft();
   }
 
   void _pauseTimer() {
@@ -159,6 +316,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     _timer?.cancel();
     _isTimerRunning = false;
     _isTimerRunningNotifier.value = false;
+    _saveTimerDraft();
   }
 
   void _resetTimer() {
@@ -170,40 +328,132 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     _isTimerRunning = false;
     _isTimerRunningNotifier.value = false;
     setState(() {
-      _laps.clear();
+      _checkpoints.clear();
     });
+    _saveTimerDraft();
   }
 
   void _recordLap() {
     _syncTimerFromClock();
-    final formatted =
-        '${_formatHours(_secondsElapsed)}:${_formatMinutes(_secondsElapsed)}:${_formatSecs(_secondsElapsed)}';
-    final now = TimeOfDay.now();
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    setState(() {
-      _laps.add(
-        NoesisL10n.tr(
-          'Checkpoint {num} às {time} ({formatted})',
-          {
-            'num': '${_laps.length + 1}',
-            'time': '$hh:$mm',
-            'formatted': formatted,
-          },
+    if (_secondsElapsed <= 0) return;
+    if (_checkpoints.isNotEmpty && _secondsElapsed <= _checkpoints.last.elapsedSeconds) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AsterTheme.primary(context),
+          content: Text(context.tr('Aguarde ao menos 1 segundo para marcar outro checkpoint.')),
         ),
       );
+      return;
+    }
+
+    final prevElapsed = _checkpoints.isEmpty ? 0 : _checkpoints.last.elapsedSeconds;
+    final splitSeconds = _secondsElapsed - prevElapsed;
+    final checkpoint = _StudyCheckpoint(
+      elapsedSeconds: _secondsElapsed,
+      splitSeconds: splitSeconds,
+      recordedAt: DateTime.now(),
+      subject: _activeSubject,
+    );
+
+    setState(() {
+      _checkpoints.add(checkpoint);
+      _showCheckpointsList = true;
     });
+    _saveTimerDraft();
+
+    final formatted = _formatClock(_secondsElapsed);
+    final splitFormatted = _formatSplitShort(splitSeconds);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AsterTheme.primary(context),
         content: Text(
           context.tr(
-            'Checkpoint #{num} registrado em {formatted}.',
-            {'num': '${_laps.length}', 'formatted': formatted},
+            'Checkpoint #{num} registrado em {formatted} (+{split}).',
+            {
+              'num': '${_checkpoints.length}',
+              'formatted': formatted,
+              'split': splitFormatted,
+            },
           ),
         ),
       ),
     );
+  }
+
+  void _removeCheckpoint(int index) {
+    if (index < 0 || index >= _checkpoints.length) return;
+    setState(() {
+      _checkpoints.removeAt(index);
+      if (index < _checkpoints.length) {
+        final prevElapsed = index == 0 ? 0 : _checkpoints[index - 1].elapsedSeconds;
+        final next = _checkpoints[index];
+        _checkpoints[index] = next.copyWith(
+          splitSeconds: (next.elapsedSeconds - prevElapsed).clamp(0, 86400 * 7),
+        );
+      }
+    });
+    _saveTimerDraft();
+  }
+
+  Future<void> _editCheckpointTopic(int index) async {
+    if (index < 0 || index >= _checkpoints.length) return;
+    final cp = _checkpoints[index];
+    final controller = TextEditingController(text: cp.topic);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
+          title: Text(
+            ctx.tr('Tópico do Checkpoint #{num}', {'num': '${index + 1}'}),
+            style: GoogleFonts.manrope(
+              fontWeight: FontWeight.w800,
+              color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
+            ),
+          ),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: ctx.tr('O que você estudou neste bloco?'),
+              hintText: ctx.tr('Ex.: Derivadas, Artigo 5º, Phrasal Verbs...'),
+            ),
+            onSubmitted: (v) => Navigator.of(ctx).pop(v),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(ctx.tr('Cancelar')),
+            ),
+            SoftClayPillButton(
+              text: ctx.tr('Salvar'),
+              onPressed: () => Navigator.of(ctx).pop(controller.text),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    setState(() {
+      _checkpoints[index] = cp.copyWith(topic: result.trim());
+    });
+    _saveTimerDraft();
+  }
+
+  String _formatClock(int seconds) =>
+      '${_formatHours(seconds)}:${_formatMinutes(seconds)}:${_formatSecs(seconds)}';
+
+  String _formatSplitShort(int seconds) {
+    if (seconds < 60) return '${seconds}s';
+    final h = seconds ~/ 3600;
+    final m = (seconds % 3600) ~/ 60;
+    final s = seconds % 60;
+    if (h > 0) return '${h}h ${m}m';
+    if (s == 0) return '${m}m';
+    return '${m}m ${s}s';
   }
 
   @override
@@ -268,6 +518,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                       onTap: () {
                         _activeSubject = subj;
                         _activeSubjectNotifier.value = subj;
+                        _saveTimerDraft();
                         Navigator.of(ctx).pop();
                       },
                     );
@@ -296,6 +547,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                 if (custom.isNotEmpty) {
                   _activeSubject = custom;
                   _activeSubjectNotifier.value = custom;
+                  _saveTimerDraft();
                 }
                 Navigator.of(ctx).pop();
               },
@@ -335,6 +587,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                 onTap: () {
                   _sessionGoalMinutes = mins;
                   _sessionGoalMinutesNotifier.value = mins;
+                  _saveTimerDraft();
                   Navigator.of(ctx).pop();
                 },
               );
@@ -345,21 +598,61 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
     );
   }
 
-  void _openAddSessionModal({
+  Future<void> _openAddSessionModal({
     int? defaultDurationMinutes,
     List<String> suggestedSubjects = const [],
-  }) {
+    bool fromTimer = false,
+  }) async {
+    if (fromTimer) {
+      _syncTimerFromClock();
+    }
     if (defaultDurationMinutes != null) {
       _durationController.text = defaultDurationMinutes.toString();
     } else if (_durationController.text.trim().isEmpty) {
       _durationController.text = _sessionGoalMinutes.toString();
     }
     _subjectController.text = _activeSubject;
-    if (_laps.isNotEmpty && _notesController.text.trim().isEmpty) {
-      _notesController.text = _laps.join('\n');
+
+    final segments = <_EditableCheckpointSegment>[];
+    if (fromTimer && _checkpoints.isNotEmpty) {
+      var prevElapsed = 0;
+      for (final cp in _checkpoints) {
+        final split = (cp.elapsedSeconds - prevElapsed).clamp(0, 86400 * 7);
+        final mins = split > 0 ? (split / 60).round().clamp(1, 9999) : 1;
+        segments.add(
+          _EditableCheckpointSegment(
+            startSeconds: prevElapsed,
+            endSeconds: cp.elapsedSeconds,
+            splitSeconds: split,
+            subject: (cp.subject != null && cp.subject!.trim().isNotEmpty)
+                ? cp.subject!.trim()
+                : _activeSubject,
+            topic: cp.topic,
+            durationMinutes: mins,
+          ),
+        );
+        prevElapsed = cp.elapsedSeconds;
+      }
+      if (_secondsElapsed > prevElapsed) {
+        final trailingSplit = _secondsElapsed - prevElapsed;
+        final trailingMins = (trailingSplit / 60).round().clamp(1, 9999);
+        segments.add(
+          _EditableCheckpointSegment(
+            startSeconds: prevElapsed,
+            endSeconds: _secondsElapsed,
+            splitSeconds: trailingSplit,
+            subject: _activeSubject,
+            topic: '',
+            durationMinutes: trailingMins,
+          ),
+        );
+      }
     }
 
-    showDialog(
+    var splitByCheckpoints = segments.isNotEmpty;
+    String? modalError;
+
+    await showDialog<void>(
       context: context,
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
@@ -378,77 +671,267 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                 ),
               ),
               content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
+                constraints: const BoxConstraints(maxWidth: 480),
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (suggestedSubjects.isNotEmpty) ...[
+                      if (segments.isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                            borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                                  onTap: () => setModalState(() {
+                                    splitByCheckpoints = true;
+                                    modalError = null;
+                                  }),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                                    decoration: BoxDecoration(
+                                      color: splitByCheckpoints
+                                          ? AsterTheme.primary(ctx)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      ctx.tr('Por checkpoints ({count})', {'count': '${segments.length}'}),
+                                      style: GoogleFonts.manrope(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: splitByCheckpoints
+                                            ? AsterTheme.onPrimary(ctx)
+                                            : (isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                                  onTap: () => setModalState(() {
+                                    splitByCheckpoints = false;
+                                    modalError = null;
+                                  }),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                                    decoration: BoxDecoration(
+                                      color: !splitByCheckpoints
+                                          ? AsterTheme.primary(ctx)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      ctx.tr('Sessão única'),
+                                      style: GoogleFonts.manrope(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: !splitByCheckpoints
+                                            ? AsterTheme.onPrimary(ctx)
+                                            : (isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                      if (splitByCheckpoints) ...[
+                        for (int i = 0; i < segments.length; i++) ...[
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                              borderRadius: BorderRadius.circular(AsterConstants.radiusMedium),
+                              border: Border.all(
+                                color: AsterTheme.primary(ctx).withValues(alpha: 0.16),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: AsterTheme.primary(ctx).withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                                      ),
+                                      child: Text(
+                                        ctx.tr('Bloco #{num}', {'num': '${i + 1}'}),
+                                        style: GoogleFonts.manrope(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: AsterTheme.primary(ctx),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '${_formatClock(segments[i].startSeconds)} → ${_formatClock(segments[i].endSeconds)} (+${_formatSplitShort(segments[i].splitSeconds)})',
+                                        style: GoogleFonts.manrope(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (segments.length > 1)
+                                      IconButton(
+                                        tooltip: ctx.tr('Remover bloco'),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                        icon: Icon(
+                                          Icons.close_rounded,
+                                          size: 16,
+                                          color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                                        ),
+                                        onPressed: () {
+                                          setModalState(() {
+                                            final removed = segments.removeAt(i);
+                                            removed.dispose();
+                                            modalError = null;
+                                          });
+                                        },
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: segments[i].topicController,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    labelText: ctx.tr('Tópico estudado'),
+                                    hintText: ctx.tr('Ex.: Lista de exercícios, Capítulo 4...'),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      flex: 2,
+                                      child: TextField(
+                                        controller: segments[i].subjectController,
+                                        decoration: InputDecoration(
+                                          isDense: true,
+                                          labelText: ctx.tr('Disciplina'),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      flex: 1,
+                                      child: TextField(
+                                        controller: segments[i].durationController,
+                                        keyboardType: TextInputType.number,
+                                        decoration: InputDecoration(
+                                          isDense: true,
+                                          labelText: ctx.tr('Minutos'),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ] else ...[
+                        if (suggestedSubjects.isNotEmpty) ...[
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: suggestedSubjects.take(6).map((subj) {
+                              final selected = _subjectController.text.trim() == subj;
+                              return SoftClayChoiceChip(
+                                label: subj,
+                                selected: selected,
+                                compact: true,
+                                onTap: () {
+                                  setModalState(() {
+                                    _subjectController.text = subj;
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        TextField(
+                          controller: _subjectController,
+                          decoration: InputDecoration(
+                            labelText: ctx.tr('Disciplina (ex: Matemática, Cloud, Idiomas)'),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _topicController,
+                          decoration: InputDecoration(
+                            labelText: ctx.tr('Tópico estudado'),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _durationController,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: ctx.tr('Duração em Minutos (ex: 60)'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
-                          children: suggestedSubjects.take(6).map((subj) {
-                            final selected = _subjectController.text.trim() == subj;
+                          children: [25, 45, 60, 90, 120].map((m) {
+                            final selected = _durationController.text.trim() == m.toString();
                             return SoftClayChoiceChip(
-                              label: subj,
+                              label: DashboardAnalytics.formatCompactDuration(m),
                               selected: selected,
                               compact: true,
                               onTap: () {
                                 setModalState(() {
-                                  _subjectController.text = subj;
+                                  _durationController.text = m.toString();
                                 });
                               },
                             );
                           }).toList(),
                         ),
-                        const SizedBox(height: 12),
                       ],
-                      TextField(
-                        controller: _subjectController,
-                        decoration: InputDecoration(
-                          labelText: ctx.tr('Disciplina (ex: Matemática, Cloud, Idiomas)'),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _topicController,
-                        decoration: InputDecoration(
-                          labelText: ctx.tr('Tópico estudado'),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _durationController,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          labelText: ctx.tr('Duração em Minutos (ex: 60)'),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [25, 45, 60, 90, 120].map((m) {
-                          final selected = _durationController.text.trim() == m.toString();
-                          return SoftClayChoiceChip(
-                            label: DashboardAnalytics.formatCompactDuration(m),
-                            selected: selected,
-                            compact: true,
-                            onTap: () {
-                              setModalState(() {
-                                _durationController.text = m.toString();
-                              });
-                            },
-                          );
-                        }).toList(),
-                      ),
                       const SizedBox(height: 12),
                       TextField(
                         controller: _notesController,
                         maxLines: 3,
                         decoration: InputDecoration(labelText: ctx.tr('Anotações e Insights')),
                       ),
+                      if (modalError != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          modalError!,
+                          style: GoogleFonts.manrope(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.redAccent,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -466,16 +949,30 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                 SoftClayPillButton(
                   text: ctx.tr('Salvar Sessão'),
                   onPressed: () {
-                    final subject = _subjectController.text.trim();
-                    final topic = _topicController.text.trim();
-                    final duration = int.tryParse(_durationController.text.trim()) ?? 0;
                     final notes =
                         _notesController.text.trim().isNotEmpty ? _notesController.text.trim() : null;
 
-                    if (subject.isNotEmpty && topic.isNotEmpty && duration > 0) {
+                    if (splitByCheckpoints) {
+                      final parsedBlocks = <({String subject, String topic, int duration})>[];
+                      for (int i = 0; i < segments.length; i++) {
+                        final subj = segments[i].subjectController.text.trim();
+                        final top = segments[i].topicController.text.trim();
+                        final dur = int.tryParse(segments[i].durationController.text.trim()) ?? 0;
+                        if (subj.isEmpty || top.isEmpty || dur <= 0) {
+                          setModalState(() {
+                            modalError = ctx.tr(
+                              'Preencha disciplina, tópico e duração válida no Bloco #{num}.',
+                              {'num': '${i + 1}'},
+                            );
+                          });
+                          return;
+                        }
+                        parsedBlocks.add((subject: subj, topic: top, duration: dur));
+                      }
+
                       Navigator.pop(ctx);
-                      _activeSubject = subject;
-                      _activeSubjectNotifier.value = subject;
+                      _activeSubject = parsedBlocks.last.subject;
+                      _activeSubjectNotifier.value = parsedBlocks.last.subject;
                       _subjectController.clear();
                       _topicController.clear();
                       _durationController.clear();
@@ -487,24 +984,77 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                           SnackBar(
                             backgroundColor: AsterConstants.menta,
                             content: Text(
-                              NoesisL10n.tr('Sessão registrada e métricas atualizadas!'),
+                              NoesisL10n.tr(
+                                '{count} blocos de estudo registrados e métricas atualizadas!',
+                                {'count': '${parsedBlocks.length}'},
+                              ),
                             ),
                           ),
                         );
                       }
 
-                      SupabaseService.addStudySession(
-                        subject: subject,
-                        topic: topic,
-                        durationMinutes: duration,
-                        studyDate: DateTime.now(),
-                        notes: notes,
-                      ).then((_) {
+                      final now = DateTime.now();
+                      Future.wait([
+                        for (int i = 0; i < parsedBlocks.length; i++)
+                          SupabaseService.addStudySession(
+                            subject: parsedBlocks[i].subject,
+                            topic: parsedBlocks[i].topic,
+                            durationMinutes: parsedBlocks[i].duration,
+                            studyDate: now,
+                            notes: i == 0 ? notes : null,
+                          ),
+                      ]).then((_) {
                         _refreshEcosystemAndSubject();
                       }).catchError((e) {
-                        debugPrint('Erro ao sincronizar sessão de estudo: $e');
+                        debugPrint('Erro ao sincronizar blocos de estudo: $e');
                       });
+                      return;
                     }
+
+                    final subject = _subjectController.text.trim();
+                    final topic = _topicController.text.trim();
+                    final duration = int.tryParse(_durationController.text.trim()) ?? 0;
+
+                    if (subject.isEmpty || topic.isEmpty || duration <= 0) {
+                      setModalState(() {
+                        modalError = ctx.tr('Preencha disciplina, tópico e duração maior que zero.');
+                      });
+                      return;
+                    }
+
+                    Navigator.pop(ctx);
+                    _activeSubject = subject;
+                    _activeSubjectNotifier.value = subject;
+                    _subjectController.clear();
+                    _topicController.clear();
+                    _durationController.clear();
+                    _notesController.clear();
+                    if (fromTimer) {
+                      _resetTimer();
+                    }
+
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          backgroundColor: AsterConstants.menta,
+                          content: Text(
+                            NoesisL10n.tr('Sessão registrada e métricas atualizadas!'),
+                          ),
+                        ),
+                      );
+                    }
+
+                    SupabaseService.addStudySession(
+                      subject: subject,
+                      topic: topic,
+                      durationMinutes: duration,
+                      studyDate: DateTime.now(),
+                      notes: notes,
+                    ).then((_) {
+                      _refreshEcosystemAndSubject();
+                    }).catchError((e) {
+                      debugPrint('Erro ao sincronizar sessão de estudo: $e');
+                    });
                   },
                 ),
               ],
@@ -513,6 +1063,10 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
         );
       },
     );
+
+    for (final seg in segments) {
+      seg.dispose();
+    }
   }
 
   @override
@@ -1131,21 +1685,36 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                 ),
               ),
               const Spacer(),
-              if (_laps.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AsterTheme.primary(context).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                  ),
-                  child: Text(
-                    _laps.length == 1
-                        ? context.tr('{count} checkpoint', {'count': '${_laps.length}'})
-                        : context.tr('{count} checkpoints', {'count': '${_laps.length}'}),
-                    style: GoogleFonts.manrope(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: AsterTheme.primary(context),
+              if (_checkpoints.isNotEmpty)
+                InkWell(
+                  borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                  onTap: () => setState(() => _showCheckpointsList = !_showCheckpointsList),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AsterTheme.primary(context).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _checkpoints.length == 1
+                              ? context.tr('{count} checkpoint', {'count': '${_checkpoints.length}'})
+                              : context.tr('{count} checkpoints', {'count': '${_checkpoints.length}'}),
+                          style: GoogleFonts.manrope(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: AsterTheme.primary(context),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          _showCheckpointsList ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                          size: 14,
+                          color: AsterTheme.primary(context),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1193,30 +1762,39 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                 alignment: WrapAlignment.end,
                 children: [
                   // Botão Checkpoint / Volta
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
-                      borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                    ),
-                    child: IconButton(
-                      tooltip: context.tr('Marcar checkpoint na sessão'),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        Icons.flag_outlined,
-                        size: 19,
-                        color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
-                      ),
-                      onPressed: _recordLap,
-                    ),
+                  ValueListenableBuilder<int>(
+                    valueListenable: _secondsNotifier,
+                    builder: (context, seconds, _) {
+                      final canMark = seconds > 0;
+                      return Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                          borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                        ),
+                        child: IconButton(
+                          tooltip: canMark
+                              ? context.tr('Marcar checkpoint na sessão')
+                              : context.tr('Inicie o cronômetro para marcar um checkpoint'),
+                          padding: EdgeInsets.zero,
+                          icon: Icon(
+                            Icons.flag_outlined,
+                            size: 19,
+                            color: (isDark ? AsterConstants.textLight : AsterConstants.textDark)
+                                .withValues(alpha: canMark ? 1.0 : 0.35),
+                          ),
+                          onPressed: canMark ? _recordLap : null,
+                        ),
+                      );
+                    },
                   ),
 
                   // Botão Zerar
                   ValueListenableBuilder<int>(
                     valueListenable: _secondsNotifier,
                     builder: (context, seconds, _) {
-                      if (seconds == 0 && _laps.isEmpty) {
+                      if (seconds == 0 && _checkpoints.isEmpty) {
                         return const SizedBox.shrink();
                       }
                       return Container(
@@ -1305,6 +1883,7 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
                         _openAddSessionModal(
                           defaultDurationMinutes: mins > 0 ? mins : _sessionGoalMinutes,
                           suggestedSubjects: subjects,
+                          fromTimer: true,
                         );
                       },
                     ),
@@ -1406,6 +1985,99 @@ class _TrackerScreenState extends State<TrackerScreen> with WidgetsBindingObserv
               );
             },
           ),
+          if (_checkpoints.isNotEmpty && _showCheckpointsList) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                borderRadius: BorderRadius.circular(AsterConstants.radiusMedium),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (int i = 0; i < _checkpoints.length; i++)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: i == _checkpoints.length - 1 ? 0 : 6),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AsterTheme.primary(context).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                            ),
+                            child: Text(
+                              '#${i + 1}',
+                              style: GoogleFonts.manrope(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: AsterTheme.primary(context),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            _formatClock(_checkpoints[i].elapsedSeconds),
+                            style: GoogleFonts.manrope(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '+${_formatSplitShort(_checkpoints[i].splitSeconds)}',
+                            style: GoogleFonts.manrope(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AsterTheme.secondary(context),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => _editCheckpointTopic(i),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                child: Text(
+                                  _checkpoints[i].topic.isNotEmpty
+                                      ? _checkpoints[i].topic
+                                      : context.tr('Adicionar tópico...'),
+                                  style: GoogleFonts.manrope(
+                                    fontSize: 11.5,
+                                    fontWeight: _checkpoints[i].topic.isNotEmpty
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: _checkpoints[i].topic.isNotEmpty
+                                        ? (isDark ? AsterConstants.textLight : AsterConstants.textDark)
+                                        : (isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted),
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: context.tr('Remover checkpoint'),
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 15,
+                              color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                            ),
+                            onPressed: () => _removeCheckpoint(i),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
