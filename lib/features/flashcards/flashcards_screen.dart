@@ -800,10 +800,57 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                 const SizedBox(height: 6),
                                 TextField(
                                   controller: titleCtrl,
-                                  enabled: !isSaving,
+                                  enabled: !isSaving && !isGeneratingName,
                                   decoration: InputDecoration(
                                     hintText: dialogCtx.tr('Nome do baralho...'),
                                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                    suffixIcon: Tooltip(
+                                      message: isGeneratingName
+                                          ? dialogCtx.tr('Gerando nome...')
+                                          : dialogCtx.tr('Gerar nome com IA'),
+                                      child: IconButton(
+                                        icon: isGeneratingName
+                                            ? SizedBox(
+                                                width: 16,
+                                                height: 16,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: AsterTheme.primary(context),
+                                                ),
+                                              )
+                                            : Icon(
+                                                Icons.auto_fix_high_rounded,
+                                                size: 18,
+                                                color: AsterTheme.primary(context),
+                                              ),
+                                        onPressed: (isSaving || isGeneratingName || editableCards.isEmpty)
+                                            ? null
+                                            : () async {
+                                                setDialogState(() => isGeneratingName = true);
+                                                try {
+                                                  final suggestion = await GeminiService.suggestDeckTitleAndSubject(
+                                                    cards: editableCards,
+                                                    fallbackTitle: titleCtrl.text.trim().isNotEmpty
+                                                        ? titleCtrl.text.trim()
+                                                        : fileContent.suggestedTitle,
+                                                    fallbackSubject: subjectCtrl.text.trim().isNotEmpty
+                                                        ? subjectCtrl.text.trim()
+                                                        : fileContent.suggestedSubject,
+                                                  );
+                                                  if (!dialogCtx.mounted) return;
+                                                  setDialogState(() {
+                                                    titleCtrl.text = suggestion.title;
+                                                    subjectCtrl.text = suggestion.subject;
+                                                    isGeneratingName = false;
+                                                  });
+                                                } catch (_) {
+                                                  if (dialogCtx.mounted) {
+                                                    setDialogState(() => isGeneratingName = false);
+                                                  }
+                                                }
+                                              },
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1242,55 +1289,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                   style: GoogleFonts.manrope(color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Tooltip(
-                                message: isGeneratingName
-                                    ? dialogCtx.tr('Gerando nome...')
-                                    : dialogCtx.tr('Gerar Nome com IA'),
-                                child: IconButton(
-                                  icon: isGeneratingName
-                                      ? SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: AsterTheme.primary(context),
-                                          ),
-                                        )
-                                      : Icon(
-                                          Icons.auto_awesome_rounded,
-                                          size: 20,
-                                          color: AsterTheme.primary(context),
-                                        ),
-                                  onPressed: (isSaving || isGeneratingName || editableCards.isEmpty)
-                                      ? null
-                                      : () async {
-                                          setDialogState(() => isGeneratingName = true);
-                                          try {
-                                            final suggestion = await GeminiService.suggestDeckTitleAndSubject(
-                                              cards: editableCards,
-                                              fallbackTitle: titleCtrl.text.trim().isNotEmpty
-                                                  ? titleCtrl.text.trim()
-                                                  : fileContent.suggestedTitle,
-                                              fallbackSubject: subjectCtrl.text.trim().isNotEmpty
-                                                  ? subjectCtrl.text.trim()
-                                                  : fileContent.suggestedSubject,
-                                            );
-                                            if (!dialogCtx.mounted) return;
-                                            setDialogState(() {
-                                              titleCtrl.text = suggestion.title;
-                                              subjectCtrl.text = suggestion.subject;
-                                              isGeneratingName = false;
-                                            });
-                                          } catch (_) {
-                                            if (dialogCtx.mounted) {
-                                              setDialogState(() => isGeneratingName = false);
-                                            }
-                                          }
-                                        },
-                                ),
-                              ),
-                              const SizedBox(width: 4),
+                              const SizedBox(width: 12),
                               if (editableCards.length > 20) ...[
                                 OutlinedButton.icon(
                                   icon: Icon(Icons.splitscreen_rounded, size: 16, color: AsterTheme.primary(context)),
@@ -5318,7 +5317,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
     final isCompleted = deck.isCompleted();
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
       decoration: BoxDecoration(
         color: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
         borderRadius: BorderRadius.circular(AsterConstants.radiusLarge),
@@ -5337,14 +5336,16 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
             alignment: Alignment.centerRight,
             child: PopupMenuButton<String>(
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              iconSize: 20,
-              icon: Icon(
-                Icons.more_horiz_rounded,
-                size: 20,
-                color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-              ),
+              tooltip: context.tr('Opções'),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusMedium)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Icon(
+                  Icons.more_horiz_rounded,
+                  size: 20,
+                  color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                ),
+              ),
               onSelected: (val) {
                 if (val == 'review_all') _startStudySession(deck, reviewAll: true);
                 if (val == 'check_pending') _openReviewQueueDialog(focusDeck: deck);
@@ -5431,7 +5432,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
               ],
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
 
           // Subject chip & Pending/Complete badge
           Wrap(

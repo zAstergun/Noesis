@@ -10,7 +10,7 @@ class AsterConstants {
 
   // Branding & Comunidade Oficial Aster
   static const String appName = 'Noesis';
-  static const String appVersion = '1.0.15';
+  static const String appVersion = '1.0.16';
   static const String appSubtitle = 'Cognitive OS & AI Study Engine';
   static const String asterDiscordInviteCode = 'EDzYV5JvMk';
   static const String asterDiscordUrl = 'https://discord.gg/EDzYV5JvMk';
