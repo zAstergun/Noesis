@@ -16,6 +16,9 @@ import '../../core/theme.dart';
 import '../study_groups/data/study_groups_service.dart';
 import '../study_groups/models/study_group_feature_scope.dart';
 import 'models/flashcard_model.dart';
+import 'utils/deck_export_helper_stub.dart'
+    if (dart.library.io) 'utils/deck_export_helper_io.dart'
+    if (dart.library.js_interop) 'utils/deck_export_helper_web.dart' as deck_export;
 import 'utils/deck_file_importer.dart';
 
 enum _DeckStatusFilter { all, toReview, completed }
@@ -232,7 +235,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
 
   Future<void> _loadDecks() async {
     final scope = widget.groupScope;
-    if (scope == null) {
+    if (scope == null && _decks.isEmpty) {
       setState(() => _isLoading = true);
     }
     final decks = scope != null
@@ -453,26 +456,44 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
   }
 
   // ----------------------------------------------------
-  // UPLOAD E IMPORTAÇÃO DE ARQUIVOS (ANKI, TXT, MD)
+  // UPLOAD E IMPORTAÇÃO DE ARQUIVOS (ANKI, TXT, MD, JSON)
   // ----------------------------------------------------
-  Future<DeckFileContent?> _pickFileHelper() async {
+  Future<void> _pickAndImportFile() async {
     try {
       final files = await FilePicker.pickFiles(
-        dialogTitle: NoesisL10n.tr('Selecionar baralho Anki (.apkg), Markdown ou Texto'),
+        dialogTitle: NoesisL10n.tr('Selecionar baralho Anki (.apkg), Backup (.json), Markdown ou Texto'),
         type: FileType.custom,
         allowedExtensions: ['apkg', 'colpkg', 'anki', 'txt', 'md', 'csv', 'tsv', 'json', 'zip'],
       );
-      if (files.isNotEmpty) {
-        final file = files.first;
-        List<int>? bytes;
-        try {
-          bytes = await file.readAsBytes();
-        } catch (_) {
-          bytes = null;
+      if (files.isEmpty) return;
+      final file = files.first;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) return;
+
+      if (file.name.toLowerCase().endsWith('.json')) {
+        final backupDecks = DeckFileImporter.parseBackupDecks(bytes);
+        if (backupDecks.isNotEmpty) {
+          await _persistDecks(backupDecks);
+          if (!mounted) return;
+          await _loadDecks();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                NoesisL10n.tr('Backup restaurado com {count} baralho(s)! 🎉', {'count': backupDecks.length}),
+              ),
+            ),
+          );
+          return;
         }
-        if (bytes != null && bytes.isNotEmpty) {
-          return DeckFileImporter.parse(file.name, bytes);
-        }
+      }
+
+      final parsed = DeckFileImporter.parse(file.name, bytes);
+      if (!mounted) return;
+      if (parsed.parsedCards.isNotEmpty) {
+        _openImportDeckReviewDialog(parsed);
+      } else {
+        _openGenerateCardsFromFileDialog(parsed);
       }
     } catch (e) {
       if (mounted) {
@@ -481,17 +502,69 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
         );
       }
     }
-    return null;
   }
 
-  Future<void> _pickAndImportFile() async {
-    final parsed = await _pickFileHelper();
-    if (parsed == null || !mounted) return;
+  String _sanitizeExportFileName(String raw) {
+    final cleaned = raw.trim().replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_');
+    return cleaned.isEmpty ? 'noesis_baralho' : cleaned;
+  }
 
-    if (parsed.parsedCards.isNotEmpty) {
-      _openImportDeckReviewDialog(parsed);
-    } else {
-      _openGenerateCardsFromFileDialog(parsed);
+  Future<void> _exportDeck(FlashcardDeck deck) async {
+    try {
+      final jsonStr = const JsonEncoder.withIndent('  ').convert(deck.toMap());
+      final bytes = Uint8List.fromList(utf8.encode(jsonStr));
+      final savedPath = await deck_export.saveExportedDeckFile(
+        fileName: '${_sanitizeExportFileName(deck.title)}.json',
+        bytes: bytes,
+        dialogTitle: NoesisL10n.tr('Exportar Baralho'),
+      );
+      if (!mounted || savedPath == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            NoesisL10n.tr('Baralho "{title}" exportado com sucesso!', {'title': deck.title}),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(NoesisL10n.tr('Erro ao exportar baralho: {error}', {'error': e}))),
+        );
+      }
+    }
+  }
+
+  Future<void> _exportAllDecks() async {
+    if (_decks.isEmpty) return;
+    try {
+      final payload = {
+        'noesis_backup': true,
+        'exported_at': DateTime.now().toIso8601String(),
+        'decks': _decks.map((d) => d.toMap()).toList(),
+      };
+      final jsonStr = const JsonEncoder.withIndent('  ').convert(payload);
+      final bytes = Uint8List.fromList(utf8.encode(jsonStr));
+      final dateTag = DateTime.now().toIso8601String().split('T').first;
+      final savedPath = await deck_export.saveExportedDeckFile(
+        fileName: 'noesis-flashcards-backup-$dateTag.json',
+        bytes: bytes,
+        dialogTitle: NoesisL10n.tr('Exportar Backup dos Baralhos'),
+      );
+      if (!mounted || savedPath == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            NoesisL10n.tr('Backup de {count} baralho(s) exportado com sucesso!', {'count': _decks.length}),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(NoesisL10n.tr('Erro ao exportar backup: {error}', {'error': e}))),
+        );
+      }
     }
   }
 
@@ -511,6 +584,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
     int currentPage = 0;
     const int pageSize = 20;
     bool isSaving = false;
+    bool isGeneratingName = false;
 
     showDialog(
       context: context,
@@ -1168,7 +1242,55 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                   style: GoogleFonts.manrope(color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted),
                                 ),
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 8),
+                              Tooltip(
+                                message: isGeneratingName
+                                    ? dialogCtx.tr('Gerando nome...')
+                                    : dialogCtx.tr('Gerar Nome com IA'),
+                                child: IconButton(
+                                  icon: isGeneratingName
+                                      ? SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: AsterTheme.primary(context),
+                                          ),
+                                        )
+                                      : Icon(
+                                          Icons.auto_awesome_rounded,
+                                          size: 20,
+                                          color: AsterTheme.primary(context),
+                                        ),
+                                  onPressed: (isSaving || isGeneratingName || editableCards.isEmpty)
+                                      ? null
+                                      : () async {
+                                          setDialogState(() => isGeneratingName = true);
+                                          try {
+                                            final suggestion = await GeminiService.suggestDeckTitleAndSubject(
+                                              cards: editableCards,
+                                              fallbackTitle: titleCtrl.text.trim().isNotEmpty
+                                                  ? titleCtrl.text.trim()
+                                                  : fileContent.suggestedTitle,
+                                              fallbackSubject: subjectCtrl.text.trim().isNotEmpty
+                                                  ? subjectCtrl.text.trim()
+                                                  : fileContent.suggestedSubject,
+                                            );
+                                            if (!dialogCtx.mounted) return;
+                                            setDialogState(() {
+                                              titleCtrl.text = suggestion.title;
+                                              subjectCtrl.text = suggestion.subject;
+                                              isGeneratingName = false;
+                                            });
+                                          } catch (_) {
+                                            if (dialogCtx.mounted) {
+                                              setDialogState(() => isGeneratingName = false);
+                                            }
+                                          }
+                                        },
+                                ),
+                              ),
+                              const SizedBox(width: 4),
                               if (editableCards.length > 20) ...[
                                 OutlinedButton.icon(
                                   icon: Icon(Icons.splitscreen_rounded, size: 16, color: AsterTheme.primary(context)),
@@ -1235,60 +1357,6 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                             SnackBar(content: Text(NoesisL10n.tr('Adicione pelo menos 1 cartão válido com pergunta ou resposta.'))),
                                           );
                                           return;
-                                        }
-
-                                        // Prompt de separação inteligente quando o baralho for grande (> 20 cartões)
-                                        if (validCards.length > 20) {
-                                          final shouldSplit = await showDialog<bool>(
-                                            context: dialogCtx,
-                                            builder: (askCtx) => AlertDialog(
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusMedium)),
-                                              backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
-                                              title: Row(
-                                                children: [
-                                                  Icon(Icons.auto_awesome_rounded, color: AsterTheme.primary(context), size: 22),
-                                                  const SizedBox(width: 10),
-                                                  Text(
-                                                    askCtx.tr('Separar Baralho com IA?'),
-                                                    style: GoogleFonts.manrope(fontWeight: FontWeight.w800, fontSize: 16),
-                                                  ),
-                                                ],
-                                              ),
-                                              content: Text(
-                                                askCtx.tr(
-                                                  'Este baralho contém {count} cartões (acima de 20). Estudar baralhos menores e temáticos proporciona muito mais retenção cognitiva.\n\nDeseja que a IA faça a separação automática em baralhos temáticos agora?',
-                                                  {'count': validCards.length},
-                                                ),
-                                                style: GoogleFonts.manrope(fontSize: 13),
-                                              ),
-                                              actions: [
-                                                TextButton(
-                                                  onPressed: () => Navigator.pop(askCtx, false),
-                                                  child: Text(askCtx.tr('Salvar Como Baralho Único'), style: GoogleFonts.manrope()),
-                                                ),
-                                                ElevatedButton.icon(
-                                                  style: ElevatedButton.styleFrom(
-                                                    backgroundColor: AsterTheme.primary(context),
-                                                    foregroundColor: AsterTheme.onPrimary(context),
-                                                  ),
-                                                  onPressed: () => Navigator.pop(askCtx, true),
-                                                  icon: const Icon(Icons.splitscreen_rounded, size: 16),
-                                                  label: Text(askCtx.tr('Dividir com IA ✨')),
-                                                ),
-                                              ],
-                                            ),
-                                          );
-
-                                          if (shouldSplit == true) {
-                                            if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-                                            _triggerAiDeckSplit(
-                                              cards: validCards,
-                                              baseTitle: title,
-                                              baseSubject: subject,
-                                              fileContent: fileContent,
-                                            );
-                                            return;
-                                          }
                                         }
 
                                         setDialogState(() => isSaving = true);
@@ -4314,6 +4382,17 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                       ),
                                       onPressed: _pickAndImportFile,
                                     ),
+                                    if (_decks.isNotEmpty && widget.groupScope == null)
+                                      OutlinedButton.icon(
+                                        icon: const Icon(Icons.download_rounded, size: 18),
+                                        label: Text(context.tr('Exportar Backup')),
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                                          side: BorderSide(color: isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusPill)),
+                                        ),
+                                        onPressed: _exportAllDecks,
+                                      ),
                                     OutlinedButton.icon(
                                       key: widget.groupScope != null ? const Key('group_create_deck_button') : null,
                                       icon: const Icon(Icons.add_rounded, size: 18),
@@ -5253,8 +5332,112 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Row: Subject chip, Pending/Complete badge & Options
-          Row(
+          // Top Options Row (3 pontinhos acima da linha da disciplina/revisão)
+          Align(
+            alignment: Alignment.centerRight,
+            child: PopupMenuButton<String>(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              iconSize: 20,
+              icon: Icon(
+                Icons.more_horiz_rounded,
+                size: 20,
+                color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+              ),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusMedium)),
+              onSelected: (val) {
+                if (val == 'review_all') _startStudySession(deck, reviewAll: true);
+                if (val == 'check_pending') _openReviewQueueDialog(focusDeck: deck);
+                if (val == 'edit') _openEditDeckDialog(deck);
+                if (val == 'add') _openAddCardDialog(deck);
+                if (val == 'split') _openSplitExistingDeckDialog(deck);
+                if (val == 'export') _exportDeck(deck);
+                if (val == 'delete') _confirmDeleteDeck(deck);
+              },
+              itemBuilder: (ctx) => [
+                if (pendingCount > 0)
+                  PopupMenuItem(
+                    value: 'check_pending',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.pending_actions_rounded, size: 18, color: AsterConstants.coral),
+                        const SizedBox(width: 8),
+                        Text(ctx.tr('Ver O Que Falta Revisar')),
+                      ],
+                    ),
+                  ),
+                if (deck.cards.isNotEmpty)
+                  PopupMenuItem(
+                    value: 'review_all',
+                    child: Row(
+                      children: [
+                        Icon(Icons.replay_rounded, size: 18, color: AsterTheme.primary(context)),
+                        const SizedBox(width: 8),
+                        Text(ctx.tr('Revisar Todos os Cartões')),
+                      ],
+                    ),
+                  ),
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.edit_note_rounded, size: 18),
+                      const SizedBox(width: 8),
+                      Text(ctx.tr('Editar Baralho')),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'add',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.add_rounded, size: 18),
+                      const SizedBox(width: 8),
+                      Text(ctx.tr('Adicionar Cartão')),
+                    ],
+                  ),
+                ),
+                if (deck.cards.length >= 10)
+                  PopupMenuItem(
+                    value: 'split',
+                    child: Row(
+                      children: [
+                        Icon(Icons.splitscreen_rounded, size: 18, color: AsterTheme.primary(context)),
+                        const SizedBox(width: 8),
+                        Text(ctx.tr('Dividir em Baralhos Menores ✨')),
+                      ],
+                    ),
+                  ),
+                PopupMenuItem(
+                  value: 'export',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.download_rounded, size: 18),
+                      const SizedBox(width: 8),
+                      Text(ctx.tr('Exportar Baralho (.json)')),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.delete_outline_rounded, size: 18, color: AsterConstants.coral),
+                      const SizedBox(width: 8),
+                      Text(ctx.tr('Excluir Baralho'), style: const TextStyle(color: AsterConstants.coral)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+
+          // Subject chip & Pending/Complete badge
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -5272,7 +5455,6 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
               if (deck.cards.isNotEmpty)
                 GestureDetector(
                   onTap: pendingCount > 0 ? () => _openReviewQueueDialog(focusDeck: deck) : null,
@@ -5295,84 +5477,6 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                     ),
                   ),
                 ),
-              const Spacer(),
-              PopupMenuButton<String>(
-                icon: Icon(Icons.more_horiz_rounded, size: 20, color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusMedium)),
-                onSelected: (val) {
-                  if (val == 'review_all') _startStudySession(deck, reviewAll: true);
-                  if (val == 'check_pending') _openReviewQueueDialog(focusDeck: deck);
-                  if (val == 'edit') _openEditDeckDialog(deck);
-                  if (val == 'add') _openAddCardDialog(deck);
-                  if (val == 'split') _openSplitExistingDeckDialog(deck);
-                  if (val == 'delete') _confirmDeleteDeck(deck);
-                },
-                itemBuilder: (ctx) => [
-                  if (pendingCount > 0)
-                    PopupMenuItem(
-                      value: 'check_pending',
-                      child: Row(
-                        children: [
-                          const Icon(Icons.pending_actions_rounded, size: 18, color: AsterConstants.coral),
-                          const SizedBox(width: 8),
-                          Text(ctx.tr('Ver O Que Falta Revisar')),
-                        ],
-                      ),
-                    ),
-                  if (deck.cards.isNotEmpty)
-                    PopupMenuItem(
-                      value: 'review_all',
-                      child: Row(
-                        children: [
-                          Icon(Icons.replay_rounded, size: 18, color: AsterTheme.primary(context)),
-                          const SizedBox(width: 8),
-                          Text(ctx.tr('Revisar Todos os Cartões')),
-                        ],
-                      ),
-                    ),
-                  PopupMenuItem(
-                    value: 'edit',
-                    child: Row(
-                      children: [
-                        const Icon(Icons.edit_note_rounded, size: 18),
-                        const SizedBox(width: 8),
-                        Text(ctx.tr('Editar Baralho')),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'add',
-                    child: Row(
-                      children: [
-                        const Icon(Icons.add_rounded, size: 18),
-                        const SizedBox(width: 8),
-                        Text(ctx.tr('Adicionar Cartão')),
-                      ],
-                    ),
-                  ),
-                  if (deck.cards.length >= 10)
-                    PopupMenuItem(
-                      value: 'split',
-                      child: Row(
-                        children: [
-                          Icon(Icons.splitscreen_rounded, size: 18, color: AsterTheme.primary(context)),
-                          const SizedBox(width: 8),
-                          Text(ctx.tr('Dividir em Baralhos Menores ✨')),
-                        ],
-                      ),
-                    ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        const Icon(Icons.delete_outline_rounded, size: 18, color: AsterConstants.coral),
-                        const SizedBox(width: 8),
-                        Text(ctx.tr('Excluir Baralho'), style: const TextStyle(color: AsterConstants.coral)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
           const SizedBox(height: 10),

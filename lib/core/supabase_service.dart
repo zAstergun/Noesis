@@ -1490,8 +1490,6 @@ class SupabaseService {
   static String? _calendarCacheUid;
   static DateTime? _calendarCacheAt;
   static String? _decksCacheUid;
-  static DateTime? _decksCacheAt;
-  static final Map<String, String> _decksUpdatedAtById = {};
   static String? _notebooksCacheUid;
   static DateTime? _notebooksCacheAt;
   static final Map<String, String> _notebooksUpdatedAtById = {};
@@ -1503,8 +1501,7 @@ class SupabaseService {
     _calendarCacheUid = null;
     _calendarCacheAt = null;
     _decksCacheUid = null;
-    _decksCacheAt = null;
-    _decksUpdatedAtById.clear();
+    _inMemoryFlashcardDecks.clear();
     _notebooksCacheUid = null;
     _notebooksCacheAt = null;
     _notebooksUpdatedAtById.clear();
@@ -2252,103 +2249,53 @@ class SupabaseService {
   // FLASHCARDS & REPETIÇÃO ESPAÇADA
   // ----------------------------------------------------
   static final List<FlashcardDeck> _inMemoryFlashcardDecks = [];
+  static Future<void> _localDecksPersistQueue = Future<void>.value();
+
+  static String _encodeDecksJson(List<Map<String, dynamic>> maps) => jsonEncode(maps);
+
+  static String _localFlashcardDecksKey() {
+    final uid = currentUser?.id ?? 'guest';
+    return 'noesis_local_flashcard_decks_$uid';
+  }
+
+  static Future<void> _persistLocalFlashcardDecks() {
+    final key = _localFlashcardDecksKey();
+    final maps = _inMemoryFlashcardDecks.map((d) => d.toMap()).toList();
+    _localDecksPersistQueue = _localDecksPersistQueue.then((_) async {
+      try {
+        final serialized = await compute(_encodeDecksJson, maps);
+        await local_store.writeSavedExamsRaw(key, serialized);
+      } catch (e) {
+        debugPrint('Erro ao salvar baralhos localmente: $e');
+      }
+    });
+    return _localDecksPersistQueue;
+  }
 
   static Future<List<FlashcardDeck>> getFlashcardDecks({bool forceRefresh = false}) async {
-    if (currentUser == null) {
-      return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
-    }
-    final uid = currentUser!.id;
-    if (!forceRefresh &&
-        _decksCacheUid == uid &&
-        _decksCacheAt != null &&
-        DateTime.now().difference(_decksCacheAt!) < _sharedCacheTtl) {
+    final uid = currentUser?.id ?? 'guest';
+    if (!forceRefresh && _decksCacheUid == uid) {
       return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
     }
     try {
-      // Sync incremental: checa apenas (id, updated_at) antes de baixar payloads completos de cartões
-      if (!forceRefresh && _decksCacheUid == uid && _decksUpdatedAtById.isNotEmpty) {
-        final metaRes = await client
-            .from('noesis_flashcard_decks')
-            .select('id, updated_at')
-            .eq('user_id', uid)
-            .order('created_at', ascending: false);
-        final metaRows = (metaRes as List).map((r) => Map<String, dynamic>.from(r as Map)).toList();
-        final remoteOrderIds = <String>[];
-        final changedIds = <String>[];
-        final nextUpdatedMap = <String, String>{};
-
-        for (final row in metaRows) {
-          final id = row['id']?.toString() ?? '';
-          if (id.isEmpty) continue;
-          final upd = row['updated_at']?.toString() ?? '';
-          remoteOrderIds.add(id);
-          nextUpdatedMap[id] = upd;
-          if (_decksUpdatedAtById[id] != upd) {
-            changedIds.add(id);
+      final raw = await local_store.readSavedExamsRaw(_localFlashcardDecksKey());
+      _inMemoryFlashcardDecks.clear();
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) {
+              _inMemoryFlashcardDecks.add(
+                FlashcardDeck.fromMap(Map<String, dynamic>.from(item)),
+              );
+            }
           }
         }
-
-        if (changedIds.isEmpty) {
-          final existingById = {for (final d in _inMemoryFlashcardDecks) d.id: d};
-          final reordered = [
-            for (final id in remoteOrderIds)
-              if (existingById.containsKey(id)) existingById[id]!,
-          ];
-          _inMemoryFlashcardDecks
-            ..clear()
-            ..addAll(reordered);
-          _decksUpdatedAtById
-            ..clear()
-            ..addAll(nextUpdatedMap);
-          _decksCacheAt = DateTime.now();
-          return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
-        }
-
-        final changedRes = await client
-            .from('noesis_flashcard_decks')
-            .select()
-            .eq('user_id', uid)
-            .inFilter('id', changedIds);
-        final changedDecks = {
-          for (final row in (changedRes as List))
-            (row['id']?.toString() ?? ''): FlashcardDeck.fromMap(Map<String, dynamic>.from(row)),
-        };
-        final existingById = {for (final d in _inMemoryFlashcardDecks) d.id: d};
-        final merged = <FlashcardDeck>[
-          for (final id in remoteOrderIds)
-            if (changedDecks.containsKey(id))
-              changedDecks[id]!
-            else if (existingById.containsKey(id))
-              existingById[id]!,
-        ];
-        _inMemoryFlashcardDecks
-          ..clear()
-          ..addAll(merged);
-        _decksUpdatedAtById
-          ..clear()
-          ..addAll(nextUpdatedMap);
-        _decksCacheUid = uid;
-        _decksCacheAt = DateTime.now();
-        return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
       }
-
-      final res = await client
-          .from('noesis_flashcard_decks')
-          .select()
-          .eq('user_id', uid)
-          .order('created_at', ascending: false);
-      final rows = (res as List).map((row) => Map<String, dynamic>.from(row)).toList();
-      final decks = rows.map(FlashcardDeck.fromMap).toList();
-      _inMemoryFlashcardDecks
-        ..clear()
-        ..addAll(decks);
-      _decksUpdatedAtById
-        ..clear()
-        ..addEntries(rows.map((r) => MapEntry(r['id']?.toString() ?? '', r['updated_at']?.toString() ?? '')));
       _decksCacheUid = uid;
-      _decksCacheAt = DateTime.now();
-      return decks;
-    } catch (_) {
+      return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
+    } catch (e) {
+      debugPrint('Erro ao ler baralhos locais: $e');
       return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
     }
   }
@@ -2366,7 +2313,10 @@ class SupabaseService {
     bool rethrowOnError = false,
   }) async {
     if (decks.isEmpty) return decks;
-    final nowIso = DateTime.now().toIso8601String();
+    final uid = currentUser?.id ?? 'guest';
+    if (_decksCacheUid != uid) {
+      await getFlashcardDecks();
+    }
 
     for (final deck in decks.reversed) {
       final existingIndex = _inMemoryFlashcardDecks.indexWhere((d) => d.id == deck.id);
@@ -2375,61 +2325,21 @@ class SupabaseService {
       } else {
         _inMemoryFlashcardDecks.insert(0, deck);
       }
-      _decksUpdatedAtById[deck.id] = nowIso;
     }
-    if (currentUser != null) {
-      _decksCacheUid = currentUser!.id;
-      _decksCacheAt = DateTime.now();
-    }
-
-    if (currentUser != null) {
-      try {
-        final payloads = decks
-            .map((deck) => {
-                  'id': deck.id,
-                  'user_id': currentUser!.id,
-                  'title': deck.title,
-                  'subject': deck.subject,
-                  'description': deck.description,
-                  'cards': deck.cards.map((c) => c.toMap()).toList(),
-                  'color_hex': deck.colorHex,
-                  'icon_code': deck.iconCode,
-                  'updated_at': nowIso,
-                })
-            .toList();
-        await client
-            .from('noesis_flashcard_decks')
-            .upsert(
-              payloads,
-              onConflict: 'user_id,id',
-            )
-            .timeout(const Duration(seconds: 15));
-      } catch (e) {
-        debugPrint('Erro ao salvar baralho(s) no Supabase: $e');
-        if (rethrowOnError) rethrow;
-      }
-    }
+    _decksCacheUid = uid;
+    unawaited(_persistLocalFlashcardDecks());
     recordConsistencyActivity();
     return decks;
   }
 
   static Future<void> deleteFlashcardDeck(String deckId) async {
-    _inMemoryFlashcardDecks.removeWhere((d) => d.id == deckId);
-    _decksUpdatedAtById.remove(deckId);
-    if (currentUser != null) {
-      _decksCacheUid = currentUser!.id;
-      _decksCacheAt = DateTime.now();
-      try {
-        await client
-            .from('noesis_flashcard_decks')
-            .delete()
-            .eq('id', deckId)
-            .eq('user_id', currentUser!.id)
-            .timeout(const Duration(seconds: 15));
-      } catch (e) {
-        debugPrint('Erro ao excluir baralho no Supabase: $e');
-      }
+    final uid = currentUser?.id ?? 'guest';
+    if (_decksCacheUid != uid) {
+      await getFlashcardDecks();
     }
+    _inMemoryFlashcardDecks.removeWhere((d) => d.id == deckId);
+    _decksCacheUid = uid;
+    unawaited(_persistLocalFlashcardDecks());
   }
 
   static Future<void> updateCardReview({

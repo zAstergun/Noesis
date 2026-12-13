@@ -33,7 +33,25 @@ class DeckFileContent {
 }
 
 class DeckFileImporter {
-  /// Decodifica e processa arquivos do Anki (.apkg, .colpkg, .txt, .tsv, .csv), Markdown (.md) e Texto (.txt)
+  /// Lê um arquivo de backup JSON do Noesis contendo múltiplos baralhos
+  static List<FlashcardDeck> parseBackupDecks(List<int> bytes) {
+    try {
+      final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: true));
+      final rawList = decoded is Map && decoded['decks'] is List
+          ? decoded['decks'] as List
+          : (decoded is List ? decoded : null);
+      if (rawList == null) return const [];
+      return rawList
+          .whereType<Map>()
+          .map((m) => FlashcardDeck.fromMap(Map<String, dynamic>.from(m)))
+          .where((d) => d.cards.isNotEmpty || d.title.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Decodifica e processa arquivos do Anki (.apkg, .colpkg, .txt, .tsv, .csv), Markdown (.md), JSON (.json) e Texto (.txt)
   static DeckFileContent parse(String fileName, List<int> bytes) {
     final dotIndex = fileName.lastIndexOf('.');
     final ext = dotIndex != -1 ? fileName.substring(dotIndex).toLowerCase() : '';
@@ -57,6 +75,28 @@ class DeckFileImporter {
       } catch (_) {
         // Se falhar a descompactação como APKG, tenta fallback para texto
       }
+    }
+
+    // 1.5. Verificar se é arquivo JSON exportado pelo Noesis (baralho único)
+    if (ext == '.json') {
+      try {
+        final jsonStr = utf8.decode(bytes, allowMalformed: true);
+        final dynamic decoded = jsonDecode(jsonStr);
+        if (decoded is Map && decoded['cards'] is List) {
+          final deck = FlashcardDeck.fromMap(Map<String, dynamic>.from(decoded));
+          if (deck.cards.isNotEmpty) {
+            return DeckFileContent(
+              fileName: fileName,
+              fileSizeBytes: bytes.length,
+              rawText: deck.description,
+              suggestedTitle: deck.title.isNotEmpty ? deck.title : defaultTitle,
+              suggestedSubject: deck.subject.isNotEmpty ? deck.subject : NoesisL10n.tr('Geral'),
+              isAnkiFormat: false,
+              parsedCards: deck.cards,
+            );
+          }
+        }
+      } catch (_) {}
     }
 
     // 2. Processar como texto puro (Anki TSV/TXT exportado, Markdown ou Texto)
@@ -231,33 +271,8 @@ class DeckFileImporter {
       final dbBytes = _prepareSqliteBytes(rawBytes);
       if (dbBytes.length < 16) continue;
 
-      // Tentar extrair o nome real do baralho da tabela 'col' (evitando nomes de modelos/campos do Anki como Basic-ae351)
-      try {
-        final textPreview = utf8.decode(dbBytes, allowMalformed: true);
-        final ptDefaultDeck = NoesisL10n.tr('Padrão', null, 'br');
-        final activeDefaultDeck = NoesisL10n.tr('Padrão');
-        final decksSectionMatch = RegExp(r'"decks"\s*:\s*\{').firstMatch(textPreview);
-        final searchSlice = decksSectionMatch != null
-            ? textPreview.substring(decksSectionMatch.start)
-            : textPreview;
-        final deckMatches = RegExp(r'"name":\s*"([^"]+)"').allMatches(searchSlice);
-        for (final m in deckMatches) {
-          final n = m.group(1);
-          if (n != null &&
-              n != 'Default' &&
-              n != ptDefaultDeck &&
-              n != activeDefaultDeck &&
-              !n.startsWith('Default::') &&
-              !n.startsWith('$ptDefaultDeck::') &&
-              !n.startsWith('$activeDefaultDeck::')) {
-            final cleaned = _cleanHtml(n.replaceAll('::', ' - ')).trim();
-            if (!_isOpaqueAnkiModelOrFieldName(cleaned)) {
-              detectedTitle = cleaned;
-              break;
-            }
-          }
-        }
-      } catch (_) {}
+      // Usar sempre o nome do arquivo como título padrão na importação (evita códigos internos como Basic-ae351 / Básico-92ddb)
+      // Mantemos detectedTitle = defaultTitle.
 
       // Estratégia A: SQLite Leaf B-Tree walker
       cards = _parseSqliteAnkiCards(dbBytes, extractAudioDataUri);
@@ -315,38 +330,6 @@ class DeckFileImporter {
       isAnkiFormat: cards.isNotEmpty,
       parsedCards: cards,
     );
-  }
-
-  static bool _isOpaqueAnkiModelOrFieldName(String value) {
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) return true;
-    final lower = trimmed.toLowerCase();
-    const blocked = {
-      'basic',
-      'cloze',
-      'front',
-      'back',
-      'frente',
-      'verso',
-      'text',
-      'extra',
-      'image occlusion',
-      'basic (and reversed card)',
-      'basic (optional reversed card)',
-      'basic (type in the answer)',
-    };
-    if (blocked.contains(lower)) return true;
-    if (RegExp(r'^(basic|cloze|card|cart[aã]o|model|note)[-_ ]*[a-f0-9]{4,}$', caseSensitive: false)
-        .hasMatch(trimmed)) {
-      return true;
-    }
-    if (RegExp(r'^(basic|cloze)\s*\([^)]+\)(-[a-f0-9]+)?$', caseSensitive: false).hasMatch(trimmed)) {
-      return true;
-    }
-    if (RegExp(r'^(card|cart[aã]o)\s*\d+$', caseSensitive: false).hasMatch(trimmed)) {
-      return true;
-    }
-    return false;
   }
 
   /// Descomprime Zstandard se o arquivo começar com a assinatura mágica do Zstd (0x28 0xB5 0x2F 0xFD)

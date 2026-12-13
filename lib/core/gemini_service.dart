@@ -1707,6 +1707,117 @@ class GeminiService {
   // ---------------------------------------------------------------------------
   // SEPARADOR DE FLASHCARDS VOLUMOSOS (> 20) EM BARALHOS TEMÁTICOS COM IA
   // ---------------------------------------------------------------------------
+  static Future<({String title, String subject})> suggestDeckTitleAndSubject({
+    required List<Flashcard> cards,
+    String? fallbackTitle,
+    String? fallbackSubject,
+  }) async {
+    final safeFallbackTitle = _sanitizeDeckBaseTitle(fallbackTitle ?? '');
+    final safeFallbackSubject = (fallbackSubject ?? '').trim().isNotEmpty
+        ? fallbackSubject!.trim()
+        : NoesisL10n.tr('Geral');
+    if (cards.isEmpty) {
+      return (
+        title: safeFallbackTitle.isNotEmpty ? safeFallbackTitle : NoesisL10n.tr('Novo Baralho'),
+        subject: safeFallbackSubject,
+      );
+    }
+
+    final sampleCount = cards.length <= 40 ? cards.length : 40;
+    final sampleCards = <Flashcard>[];
+    if (cards.length <= 40) {
+      sampleCards.addAll(cards);
+    } else {
+      final step = cards.length / sampleCount;
+      for (int k = 0; k < sampleCount; k++) {
+        sampleCards.add(cards[(k * step).floor().clamp(0, cards.length - 1)]);
+      }
+    }
+
+    final key = apiKey?.trim() ?? '';
+    final cleanModel = normalizeModel(provider, model);
+    if (provider != 'custom' && key.isEmpty) {
+      final inferred = _inferTopicLabelFromCards(sampleCards);
+      return (
+        title: inferred.isNotEmpty ? inferred : (safeFallbackTitle.isNotEmpty ? safeFallbackTitle : NoesisL10n.tr('Novo Baralho')),
+        subject: safeFallbackSubject,
+      );
+    }
+
+    final summaries = sampleCards.asMap().entries.map((e) {
+      final front = _stripCardMarkup(e.value.front);
+      final back = _stripCardMarkup(e.value.back);
+      return jsonEncode({
+        'q': front.length > 90 ? '${front.substring(0, 90)}...' : front,
+        'a': back.length > 90 ? '${back.substring(0, 90)}...' : back,
+      });
+    }).join(',\n');
+
+    final aiLang = NoesisLocaleService.activeAiLanguageName;
+    final prompt = NoesisL10n.tr(
+      'Analise os flashcards abaixo e sugira um título curto, claro e temático para o baralho inteiro e a matéria/disciplina correspondente (idioma: {aiLang}).\n'
+      'NUNCA use códigos internos como "Basic-ae351", "Básico-92ddb", hashes ou extensões de arquivo.\n'
+      'Cartões:\n[\n{summaries}\n]\n\n'
+      'RETORNE ESTRITAMENTE um objeto JSON no formato:\n'
+      '{"title": "Título temático", "subject": "Matéria"}',
+      {'aiLang': aiLang, 'summaries': summaries},
+    );
+    final sysInst = NoesisL10n.tr(
+      'Retorne estritamente um objeto JSON válido com as chaves "title" e "subject" no idioma {aiLang}.',
+      {'aiLang': aiLang},
+    );
+
+    String text = '';
+    if (provider == 'google') {
+      try {
+        final generModel = GenerativeModel(
+          model: cleanModel,
+          apiKey: key,
+          systemInstruction: Content.system(sysInst),
+          generationConfig: GenerationConfig(
+            temperature: 0.2,
+            responseMimeType: 'application/json',
+          ),
+        );
+        final response = await generModel.generateContent([Content.text(prompt)]);
+        text = response.text ?? '';
+      } catch (_) {
+        text = '';
+      }
+      if (text.trim().isEmpty) {
+        text = await _executeGoogleRest(
+          prompt: prompt,
+          systemInstruction: sysInst,
+          jsonMode: true,
+        );
+      }
+    } else {
+      text = await _executeRawPrompt(prompt: prompt, systemInstruction: sysInst);
+    }
+
+    try {
+      final parsed = await compute(_parseJsonPayload, text);
+      if (parsed.isNotEmpty) {
+        final item = parsed.first;
+        final rawTitle = (item['title'] as String?)?.trim() ?? '';
+        final rawSubject = (item['subject'] as String?)?.trim() ?? '';
+        final cleanTitle = _isOpaqueDeckCode(rawTitle) ? '' : rawTitle;
+        if (cleanTitle.isNotEmpty) {
+          return (
+            title: cleanTitle,
+            subject: rawSubject.isNotEmpty ? rawSubject : safeFallbackSubject,
+          );
+        }
+      }
+    } catch (_) {}
+
+    final inferred = _inferTopicLabelFromCards(sampleCards);
+    return (
+      title: inferred.isNotEmpty ? inferred : (safeFallbackTitle.isNotEmpty ? safeFallbackTitle : NoesisL10n.tr('Novo Baralho')),
+      subject: safeFallbackSubject,
+    );
+  }
+
   static Future<List<FlashcardDeck>> splitFlashcardsIntoDecks({
     required List<Flashcard> cards,
     required String baseTitle,
