@@ -117,6 +117,7 @@ class NotificationsService {
   Future<void>? _inFlightStateLoad;
   Future<void>? _pendingRemoteSync;
   Future<void>? _inFlightRefresh;
+  DateTime? _lastRefreshCompletedAt;
   bool _refreshNeedsRerun = false;
   bool _isFetchingRefreshData = false;
   DateTime? _pendingReferenceDate;
@@ -536,7 +537,7 @@ class NotificationsService {
   }
 
   /// Recalcula todas as notificações a partir dos dados reais atuais.
-  Future<void> refresh({DateTime? referenceDate}) {
+  Future<void> refresh({DateTime? referenceDate, bool force = false}) {
     final existing = _inFlightRefresh;
     if (existing != null) {
       _refreshNeedsRerun = true;
@@ -546,7 +547,15 @@ class NotificationsService {
       return existing;
     }
 
+    if (!force &&
+        referenceDate == null &&
+        _lastRefreshCompletedAt != null &&
+        DateTime.now().difference(_lastRefreshCompletedAt!) < const Duration(minutes: 2)) {
+      return Future.value();
+    }
+
     final future = _runRefreshLoop(referenceDate: referenceDate).whenComplete(() {
+      _lastRefreshCompletedAt = DateTime.now();
       _inFlightRefresh = null;
     });
     _inFlightRefresh = future;

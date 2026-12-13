@@ -235,7 +235,7 @@ class _SidebarNavSection {
   final List<_SidebarNavEntry> items;
 }
 
-class _RootScreenState extends State<RootScreen> {
+class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
   static List<_SidebarNavSection> get _navSections => [
     _SidebarNavSection(
       items: [
@@ -478,6 +478,7 @@ class _RootScreenState extends State<RootScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     AsterTheme.sidebarCollapsedNotifier.value = _isSidebarCollapsed;
     _activeTabNotifier = ValueNotifier<int>(0);
     RootScreen.activeTabNotifier = _activeTabNotifier;
@@ -487,7 +488,6 @@ class _RootScreenState extends State<RootScreen> {
         setState(() {
           _loadedTabs.add(_activeTabNotifier.value);
         });
-        NotificationsService.instance.refresh();
         NoesisCrmService.instance.updateRouteForTab(_activeTabNotifier.value);
       }
     });
@@ -526,6 +526,7 @@ class _RootScreenState extends State<RootScreen> {
     NotificationsService.instance.start();
     if (!RootScreen.bypassAuthForTesting) {
       unawaited(NoesisCrmService.instance.start().then((_) => _checkForDesktopUpdates()));
+      DesktopUpdaterService.instance.startPeriodicChecks();
     }
     if (_session != null || RootScreen.bypassAuthForTesting) {
       unawaited(_initializeUserContext());
@@ -577,7 +578,16 @@ class _RootScreenState extends State<RootScreen> {
   List<Map<String, dynamic>> _latestSessions = const [];
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !RootScreen.bypassAuthForTesting) {
+      unawaited(DesktopUpdaterService.instance.checkForUpdates(silent: true));
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    DesktopUpdaterService.instance.stopPeriodicChecks();
     SupabaseService.userProfileNotifier.removeListener(_onUserProfileChanged);
     SupabaseService.isVipNotifier.removeListener(_onUserProfileChanged);
     SupabaseService.consistencyRevisionNotifier.removeListener(_onConsistencyActivityChanged);

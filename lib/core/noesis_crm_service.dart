@@ -261,7 +261,7 @@ class NoesisCrmService {
       'os': os,
       'browser': kIsWeb ? 'Web (Flutter)' : 'App Nativo ($os)',
       'device': isMobile ? 'Mobile' : 'Desktop',
-      'app_version': '1.0.9+10',
+      'app_version': '1.0.10+11',
     };
   }
 
@@ -301,12 +301,13 @@ class NoesisCrmService {
 
     _heartbeatTimer?.cancel();
     var heartbeatTick = 0;
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    // Intervalo de 15 minutos para economizar cota de Log Ingestion e Egress no Supabase.
+    _heartbeatTimer = Timer.periodic(const Duration(minutes: 15), (_) {
       heartbeatTick++;
       unawaited(sendPresencePing());
       // Realtime já atualiza config, avisos e ledger em tempo real;
-      // fazemos fallback completo apenas a cada 5 minutos (10 ticks de 30s).
-      if (heartbeatTick % 10 == 0) {
+      // fallback completo apenas a cada 30 minutos (2 ticks de 15min).
+      if (heartbeatTick % 2 == 0) {
         unawaited(fetchRemoteConfig());
         if (SupabaseService.currentUser != null) {
           unawaited(fetchNotices());
@@ -345,9 +346,6 @@ class NoesisCrmService {
     final nextPath = _tabPaths[tabIndex] ?? '/dashboard';
     if (_currentPath != nextPath) {
       _currentPath = nextPath;
-      if (_started) {
-        unawaited(sendPresencePing());
-      }
     }
   }
 
@@ -379,21 +377,22 @@ class NoesisCrmService {
 
   void _subscribeLedgerRealtime() {
     if (!_hasSupabaseClient) return;
+    final uid = SupabaseService.currentUser?.id;
+    if (uid == null) return;
     try {
       _ledgerChannel = Supabase.instance.client
-          .channel('noesis-insight-ledger-live')
+          .channel('noesis-insight-ledger-live-$uid')
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'noesis_insight_ledger',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'user_id',
+              value: uid,
+            ),
             callback: (payload) {
-              final uid = SupabaseService.currentUser?.id;
-              if (uid == null) return;
-              final newUid = payload.newRecord['user_id']?.toString();
-              final oldUid = payload.oldRecord['user_id']?.toString();
-              if (newUid == uid || oldUid == uid) {
-                unawaited(ShopService.instance.syncFromCloud());
-              }
+              unawaited(ShopService.instance.syncFromCloud());
             },
           )
           .subscribe();

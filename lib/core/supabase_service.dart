@@ -207,6 +207,7 @@ class SupabaseService {
   static Future<void> signOut() async {
     await NotificationsService.instance.flushPendingSync();
     await client.auth.signOut();
+    invalidateUserDataCaches();
     if (currentUserIdOverrideForTesting != null) {
       currentUserIdOverrideForTesting = null;
     }
@@ -1482,21 +1483,59 @@ class SupabaseService {
     } catch (_) {}
   }
 
-  static Future<List<Map<String, dynamic>>> getStudySessions({int limit = 50}) async {
+  static const Duration _sharedCacheTtl = Duration(minutes: 3);
+  static String? _sessionsCacheUid;
+  static DateTime? _sessionsCacheAt;
+  static int _sessionsCacheLimit = 0;
+  static String? _calendarCacheUid;
+  static DateTime? _calendarCacheAt;
+  static String? _decksCacheUid;
+  static DateTime? _decksCacheAt;
+  static String? _notebooksCacheUid;
+  static DateTime? _notebooksCacheAt;
+
+  static void invalidateUserDataCaches() {
+    _sessionsCacheUid = null;
+    _sessionsCacheAt = null;
+    _sessionsCacheLimit = 0;
+    _calendarCacheUid = null;
+    _calendarCacheAt = null;
+    _decksCacheUid = null;
+    _decksCacheAt = null;
+    _notebooksCacheUid = null;
+    _notebooksCacheAt = null;
+  }
+
+  static Future<List<Map<String, dynamic>>> getStudySessions({
+    int limit = 50,
+    bool forceRefresh = false,
+  }) async {
     if (currentUser == null) {
       await _hydrateLocalStudySessions();
       return List<Map<String, dynamic>>.from(_inMemoryStudySessions);
+    }
+    final uid = currentUser!.id;
+    final now = DateTime.now();
+    if (!forceRefresh &&
+        _sessionsCacheUid == uid &&
+        _sessionsCacheAt != null &&
+        now.difference(_sessionsCacheAt!) < _sharedCacheTtl &&
+        (_sessionsCacheLimit >= limit || _inMemoryStudySessions.length < _sessionsCacheLimit)) {
+      return List<Map<String, dynamic>>.from(_inMemoryStudySessions.take(limit));
     }
     try {
       final res = await client
           .from('noesis_sessions')
           .select()
-          .eq('user_id', currentUser!.id)
+          .eq('user_id', uid)
           .order('study_date', ascending: false)
           .order('created_at', ascending: false)
           .limit(limit);
       final list = List<Map<String, dynamic>>.from(res);
       _inMemoryStudySessions = list;
+      _sessionsCacheUid = uid;
+      _sessionsCacheAt = DateTime.now();
+      _sessionsCacheLimit = limit;
       unawaited(_persistLocalStudySessions());
       return list;
     } catch (_) {
@@ -1520,12 +1559,22 @@ class SupabaseService {
       });
     }
 
-    return client
-        .from('noesis_sessions')
-        .stream(primaryKey: ['id'])
-        .eq('user_id', currentUser!.id)
-        .order('study_date', ascending: false)
-        .map((sessions) => List<Map<String, dynamic>>.from(sessions));
+    return Stream<List<Map<String, dynamic>>>.multi((controller) {
+      if (!controller.isClosed) {
+        controller.add(List<Map<String, dynamic>>.from(_inMemoryStudySessions));
+      }
+      getStudySessions(limit: 200).then((sessions) {
+        if (!controller.isClosed) {
+          controller.add(List<Map<String, dynamic>>.from(sessions));
+        }
+      });
+      final sub = _studySessionsStreamController.stream.listen((sessions) {
+        if (!controller.isClosed) {
+          controller.add(sessions);
+        }
+      });
+      controller.onCancel = () => sub.cancel();
+    });
   }
 
   static Future<void> addStudySession({
@@ -1676,11 +1725,20 @@ class SupabaseService {
     DateTime? startDate,
     DateTime? endDate,
     bool notifyStream = true,
+    bool forceRefresh = false,
   }) async {
     if (currentUser == null) {
       return _sortedCalendarSnapshot();
     }
     final uid = currentUser!.id;
+    if (startDate == null &&
+        endDate == null &&
+        !forceRefresh &&
+        _calendarCacheUid == uid &&
+        _calendarCacheAt != null &&
+        DateTime.now().difference(_calendarCacheAt!) < _sharedCacheTtl) {
+      return _sortedCalendarSnapshot(userId: uid);
+    }
     try {
       var query = client.from('noesis_calendar_events').select().eq('user_id', uid);
 
@@ -1713,6 +1771,8 @@ class SupabaseService {
             _inMemoryCalendarEvents.add(opt);
           }
         }
+        _calendarCacheUid = uid;
+        _calendarCacheAt = DateTime.now();
         if (notifyStream) {
           _emitCalendarEvents();
         }
@@ -1747,47 +1807,15 @@ class SupabaseService {
 
       emitForUser();
 
-      // Carrega snapshot imediato via REST mesmo se o Realtime atrasar ou oscilar
+      // Carrega snapshot via cache compartilhado ou REST sem depender de realtime.list_changes
       getCalendarEvents(notifyStream: false).then((_) => emitForUser());
 
       final localSub = _calendarStreamController.stream.listen((_) {
         emitForUser();
       });
 
-      final realtimeSub = client
-          .from('noesis_calendar_events')
-          .stream(primaryKey: ['id'])
-          .eq('user_id', uid)
-          .order('start_time', ascending: true)
-          .listen(
-        (events) {
-          final pendingOptimistic = _inMemoryCalendarEvents
-              .where((e) =>
-                  e['user_id'] == uid &&
-                  (e['id']?.toString().startsWith('evt-') ?? false))
-              .toList();
-          _inMemoryCalendarEvents
-            ..removeWhere((e) => e['user_id'] == uid)
-            ..addAll(events.map((e) => Map<String, dynamic>.from(e)));
-          for (final opt in pendingOptimistic) {
-            final alreadySynced = _inMemoryCalendarEvents.any((e) =>
-                e['user_id'] == uid &&
-                e['title'] == opt['title'] &&
-                e['start_time'] == opt['start_time']);
-            if (!alreadySynced) {
-              _inMemoryCalendarEvents.add(opt);
-            }
-          }
-          emitForUser();
-        },
-        onError: (Object error) {
-          debugPrint('Realtime calendar stream error: $error');
-        },
-      );
-
       controller.onCancel = () async {
         await localSub.cancel();
-        await realtimeSub.cancel();
       };
     });
   }
@@ -2221,19 +2249,32 @@ class SupabaseService {
   // ----------------------------------------------------
   static final List<FlashcardDeck> _inMemoryFlashcardDecks = [];
 
-  static Future<List<FlashcardDeck>> getFlashcardDecks() async {
+  static Future<List<FlashcardDeck>> getFlashcardDecks({bool forceRefresh = false}) async {
     if (currentUser == null) {
+      return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
+    }
+    final uid = currentUser!.id;
+    if (!forceRefresh &&
+        _decksCacheUid == uid &&
+        _decksCacheAt != null &&
+        DateTime.now().difference(_decksCacheAt!) < _sharedCacheTtl) {
       return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
     }
     try {
       final res = await client
           .from('noesis_flashcard_decks')
           .select()
-          .eq('user_id', currentUser!.id)
+          .eq('user_id', uid)
           .order('created_at', ascending: false);
-      return (res as List)
+      final decks = (res as List)
           .map((row) => FlashcardDeck.fromMap(Map<String, dynamic>.from(row)))
           .toList();
+      _inMemoryFlashcardDecks
+        ..clear()
+        ..addAll(decks);
+      _decksCacheUid = uid;
+      _decksCacheAt = DateTime.now();
+      return decks;
     } catch (_) {
       return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
     }
@@ -2314,17 +2355,30 @@ class SupabaseService {
   // ----------------------------------------------------
   static final List<StudyNotebook> _inMemoryNotebooks = [];
 
-  static Future<List<StudyNotebook>> getNotebooks() async {
+  static Future<List<StudyNotebook>> getNotebooks({bool forceRefresh = false}) async {
     if (currentUser != null) {
+      final uid = currentUser!.id;
+      if (!forceRefresh &&
+          _notebooksCacheUid == uid &&
+          _notebooksCacheAt != null &&
+          DateTime.now().difference(_notebooksCacheAt!) < _sharedCacheTtl) {
+        return List<StudyNotebook>.from(_inMemoryNotebooks);
+      }
       try {
         final res = await client
             .from('noesis_study_notebooks')
             .select()
-            .eq('user_id', currentUser!.id)
+            .eq('user_id', uid)
             .order('created_at', ascending: false);
-        return (res as List)
+        final notebooks = (res as List)
             .map((row) => StudyNotebook.fromMap(Map<String, dynamic>.from(row)))
             .toList();
+        _inMemoryNotebooks
+          ..clear()
+          ..addAll(notebooks);
+        _notebooksCacheUid = uid;
+        _notebooksCacheAt = DateTime.now();
+        return notebooks;
       } catch (e) {
         debugPrint('Erro ao buscar cadernos no Supabase: $e');
       }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -38,8 +39,27 @@ class DesktopUpdaterService {
   final ValueNotifier<bool> isInstallingNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<String?> errorNotifier = ValueNotifier<String?>(null);
 
+  Timer? _periodicTimer;
+  DateTime? _lastCheckAt;
+  String? _lastGithubEtag;
+  Map<String, dynamic>? _cachedGithubJson;
+
   bool get isSupported =>
       !kIsWeb && platform_updater.isWindowsDesktopUpdaterSupported;
+
+  /// Inicia verificação periódica em segundo plano usando ETag do GitHub (sem consultar Supabase).
+  void startPeriodicChecks({Duration interval = const Duration(minutes: 10)}) {
+    if (!isSupported) return;
+    _periodicTimer?.cancel();
+    _periodicTimer = Timer.periodic(interval, (_) {
+      unawaited(checkForUpdates(silent: true));
+    });
+  }
+
+  void stopPeriodicChecks() {
+    _periodicTimer?.cancel();
+    _periodicTimer = null;
+  }
 
   static List<int> _parseSemver(String raw) {
     final clean = raw.trim().replaceFirst(RegExp(r'^[vV]'), '').split('+').first.split('-').first;
@@ -59,9 +79,17 @@ class DesktopUpdaterService {
     return 0;
   }
 
-  /// Verifica atualizações combinando `version_control` do CRM/Supabase e GitHub Releases.
-  Future<DesktopUpdateInfo?> checkForUpdates({bool silent = true}) async {
+  /// Verifica atualizações combinando `version_control` em memória e GitHub Releases (com ETag/304).
+  Future<DesktopUpdateInfo?> checkForUpdates({bool silent = true, bool force = false}) async {
     if (!isSupported || isCheckingNotifier.value) {
+      return availableUpdateNotifier.value;
+    }
+
+    final now = DateTime.now();
+    if (silent &&
+        !force &&
+        _lastCheckAt != null &&
+        now.difference(_lastCheckAt!) < const Duration(minutes: 2)) {
       return availableUpdateNotifier.value;
     }
 
@@ -69,6 +97,7 @@ class DesktopUpdaterService {
     errorNotifier.value = null;
 
     try {
+      _lastCheckAt = now;
       const currentVersion = AsterConstants.appVersion;
       final vc = NoesisCrmService.instance.configNotifier.value.versionControl;
       var latestVersion = (vc['latest_version'] ?? '').toString().trim();
@@ -81,48 +110,63 @@ class DesktopUpdaterService {
         forceUpdate = true;
       }
 
-      // Consulta GitHub Releases para descobrir versão mais nova e o link direto do instalador .exe
+      // Consulta GitHub Releases com ETag (304 Not Modified não consome cota da API do GitHub e não usa Supabase)
       try {
+        final headers = <String, String>{
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'Noesis-Desktop-Updater',
+          'If-None-Match': ?_lastGithubEtag,
+        };
         final ghRes = await http
             .get(
               Uri.parse(AsterConstants.githubReleasesApiLatestUrl),
-              headers: const {
-                'Accept': 'application/vnd.github+json',
-                'User-Agent': 'Noesis-Desktop-Updater',
-              },
+              headers: headers,
             )
             .timeout(const Duration(seconds: 8));
+
+        Map<String, dynamic>? json;
         if (ghRes.statusCode == 200) {
-          final json = jsonDecode(ghRes.body);
-          if (json is Map) {
-            final tagName = (json['tag_name'] ?? '').toString().trim();
-            final cleanTag = tagName.replaceFirst(RegExp(r'^[vV]'), '');
-            if (cleanTag.isNotEmpty &&
-                (latestVersion.isEmpty || compareVersions(cleanTag, latestVersion) > 0)) {
-              latestVersion = cleanTag;
-              final bodyNotes = (json['body'] ?? '').toString().trim();
-              if (bodyNotes.isNotEmpty) {
-                releaseNotes = bodyNotes;
-              }
+          final decoded = jsonDecode(ghRes.body);
+          if (decoded is Map) {
+            json = Map<String, dynamic>.from(decoded);
+            _cachedGithubJson = json;
+            final etag = ghRes.headers['etag'];
+            if (etag != null && etag.isNotEmpty) {
+              _lastGithubEtag = etag;
             }
-            final assets = json['assets'];
-            if (assets is List) {
-              for (final asset in assets) {
-                if (asset is! Map) continue;
-                final name = (asset['name'] ?? '').toString().toLowerCase();
-                final dl = (asset['browser_download_url'] ?? '').toString().trim();
-                if (name.endsWith('-windows-x64-setup.exe') || name.endsWith('.exe')) {
-                  if (dl.isNotEmpty) {
-                    installerUrl = dl;
-                    break;
-                  }
+          }
+        } else if (ghRes.statusCode == 304 && _cachedGithubJson != null) {
+          json = _cachedGithubJson;
+        }
+
+        if (json != null) {
+          final tagName = (json['tag_name'] ?? '').toString().trim();
+          final cleanTag = tagName.replaceFirst(RegExp(r'^[vV]'), '');
+          if (cleanTag.isNotEmpty &&
+              (latestVersion.isEmpty || compareVersions(cleanTag, latestVersion) > 0)) {
+            latestVersion = cleanTag;
+            final bodyNotes = (json['body'] ?? '').toString().trim();
+            if (bodyNotes.isNotEmpty) {
+              releaseNotes = bodyNotes;
+            }
+          }
+          final assets = json['assets'];
+          if (assets is List) {
+            for (final asset in assets) {
+              if (asset is! Map) continue;
+              final name = (asset['name'] ?? '').toString().toLowerCase();
+              final dl = (asset['browser_download_url'] ?? '').toString().trim();
+              if (name.endsWith('-windows-x64-setup.exe') || name.endsWith('.exe')) {
+                if (dl.isNotEmpty) {
+                  installerUrl = dl;
+                  break;
                 }
               }
             }
           }
         }
       } catch (_) {
-        // Fallback silencioso: mantém dados do CRM se o GitHub estiver inacessível
+        // Fallback silencioso: mantém dados em memória se o GitHub estiver inacessível
       }
 
       if (latestVersion.isEmpty) {

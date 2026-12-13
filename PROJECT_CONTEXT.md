@@ -409,6 +409,11 @@ A versão Web (JS/CanvasKit e **WasmGC** / SkWasm) passou por auditoria completa
    - Prefira `ValueNotifier`/`ValueListenableBuilder` para timers e estados frequentes, e `RepaintBoundary` ao redor de áreas animadas ou gráficos.
 5. **Sincronia de Documentação e Releases**:
    - Ao adicionar módulos, ferramentas em `NoesisAgentTools` ou alterar a estrutura de pastas, atualize `PROJECT_CONTEXT.md` e `README.md`; ao gerar novos binários de distribuição, atualize `releases/` via `scripts/package_releases.ps1`.
+6. **Proteção Obrigatória de Cotas do Supabase (Log Ingestion & Egress)**:
+   - **Proibido polling curto (`Timer.periodic` < 5 min)** contra RPCs, PostgREST ou Edge Functions.
+   - **Proibido disparar queries ao trocar de aba, rolar ou focar a janela** sem *cooldown* mínimo (>= 2 min) ou cache local.
+   - **Realtime sempre filtrado:** toda assinatura `onPostgresChanges` em tabelas por usuário deve usar `PostgresChangeFilter` (`user_id = eq.<uid>`), evitando broadcast global.
+   - **Economia de Egress:** nunca buscar payloads completos repetidamente (`getFlashcardDecks`, `getNotebooks`, `select('*')` sem necessidade); prefira colunas específicas, `.limit()`, cache local ou ETags (ex.: GitHub Releases com `If-None-Match`).
 
 ---
 
