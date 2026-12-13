@@ -2353,37 +2353,64 @@ class SupabaseService {
     }
   }
 
-  static Future<FlashcardDeck> saveFlashcardDeck(FlashcardDeck deck) async {
-    final existingIndex = _inMemoryFlashcardDecks.indexWhere((d) => d.id == deck.id);
-    if (existingIndex >= 0) {
-      _inMemoryFlashcardDecks[existingIndex] = deck;
-    } else {
-      _inMemoryFlashcardDecks.insert(0, deck);
+  static Future<FlashcardDeck> saveFlashcardDeck(
+    FlashcardDeck deck, {
+    bool rethrowOnError = false,
+  }) async {
+    await saveFlashcardDecks([deck], rethrowOnError: rethrowOnError);
+    return deck;
+  }
+
+  static Future<List<FlashcardDeck>> saveFlashcardDecks(
+    List<FlashcardDeck> decks, {
+    bool rethrowOnError = false,
+  }) async {
+    if (decks.isEmpty) return decks;
+    final nowIso = DateTime.now().toIso8601String();
+
+    for (final deck in decks.reversed) {
+      final existingIndex = _inMemoryFlashcardDecks.indexWhere((d) => d.id == deck.id);
+      if (existingIndex >= 0) {
+        _inMemoryFlashcardDecks[existingIndex] = deck;
+      } else {
+        _inMemoryFlashcardDecks.insert(0, deck);
+      }
+      _decksUpdatedAtById[deck.id] = nowIso;
+    }
+    if (currentUser != null) {
+      _decksCacheUid = currentUser!.id;
+      _decksCacheAt = DateTime.now();
     }
 
     if (currentUser != null) {
       try {
-        final payload = {
-          'id': deck.id,
-          'user_id': currentUser!.id,
-          'title': deck.title,
-          'subject': deck.subject,
-          'description': deck.description,
-          'cards': deck.cards.map((c) => c.toMap()).toList(),
-          'color_hex': deck.colorHex,
-          'icon_code': deck.iconCode,
-          'updated_at': DateTime.now().toIso8601String(),
-        };
-        await client.from('noesis_flashcard_decks').upsert(
-              payload,
+        final payloads = decks
+            .map((deck) => {
+                  'id': deck.id,
+                  'user_id': currentUser!.id,
+                  'title': deck.title,
+                  'subject': deck.subject,
+                  'description': deck.description,
+                  'cards': deck.cards.map((c) => c.toMap()).toList(),
+                  'color_hex': deck.colorHex,
+                  'icon_code': deck.iconCode,
+                  'updated_at': nowIso,
+                })
+            .toList();
+        await client
+            .from('noesis_flashcard_decks')
+            .upsert(
+              payloads,
               onConflict: 'user_id,id',
-            );
+            )
+            .timeout(const Duration(seconds: 15));
       } catch (e) {
-        debugPrint('Erro ao salvar baralho no Supabase: $e');
+        debugPrint('Erro ao salvar baralho(s) no Supabase: $e');
+        if (rethrowOnError) rethrow;
       }
     }
     recordConsistencyActivity();
-    return deck;
+    return decks;
   }
 
   static Future<void> deleteFlashcardDeck(String deckId) async {

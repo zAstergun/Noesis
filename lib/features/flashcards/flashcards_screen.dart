@@ -209,6 +209,18 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
     }
   }
 
+  Future<void> _persistDecks(List<FlashcardDeck> decks) async {
+    if (decks.isEmpty) return;
+    final scope = widget.groupScope;
+    if (scope != null) {
+      for (final deck in decks) {
+        await StudyGroupsService.instance.saveGroupDeck(scope.groupId, deck);
+      }
+    } else {
+      await SupabaseService.saveFlashcardDecks(decks, rethrowOnError: true);
+    }
+  }
+
   Future<void> _deleteDeckById(String deckId) async {
     final scope = widget.groupScope;
     if (scope != null) {
@@ -2067,11 +2079,19 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                   },
                           ),
                           SoftClayPillButton(
-                            text: dialogCtx.tr(
-                              'Salvar Todos os Baralhos ({count}) 🚀',
-                              {'count': editors.where((e) => e.cards.isNotEmpty).length},
-                            ),
-                            icon: Icons.check_circle_rounded,
+                            text: isSavingAll
+                                ? dialogCtx.tr('Salvando baralhos...')
+                                : dialogCtx.tr(
+                                    'Salvar Todos os Baralhos ({count}) 🚀',
+                                    {'count': editors.where((e) => e.cards.isNotEmpty).length},
+                                  ),
+                            icon: isSavingAll ? Icons.hourglass_top_rounded : Icons.check_circle_rounded,
+                            color: isSavingAll
+                                ? (isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset)
+                                : null,
+                            textColor: isSavingAll
+                                ? (isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted)
+                                : null,
                             onPressed: isSavingAll
                                 ? null
                                 : () async {
@@ -2087,7 +2107,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
 
                                     setDialogState(() => isSavingAll = true);
                                     try {
-                                      final List<FlashcardDeck> savedDecks = [];
+                                      final List<FlashcardDeck> decksToSave = [];
                                       final now = DateTime.now();
 
                                       for (int i = 0; i < validDecks.length; i++) {
@@ -2102,7 +2122,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                         final sourceLabel = fileContent != null
                                             ? NoesisL10n.tr('importado de {fileName}', {'fileName': fileContent.fileName})
                                             : NoesisL10n.tr('dividido de {title}', {'title': baseTitle});
-                                        final deck = FlashcardDeck(
+                                        decksToSave.add(FlashcardDeck(
                                           id: 'deck-${now.millisecondsSinceEpoch}-$i',
                                           title: title,
                                           subject: subject,
@@ -2113,11 +2133,10 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                           cards: e.cards,
                                           createdAt: now.add(Duration(seconds: i)),
                                           colorHex: e.colorHex,
-                                        );
-
-                                        await _persistDeck(deck);
-                                        savedDecks.add(deck);
+                                        ));
                                       }
+
+                                      await _persistDecks(decksToSave);
 
                                       // Se veio de um baralho existente e foi configurado para substituir o original
                                       if (existingDeckId != null && deleteOriginalOnSave) {
@@ -2134,15 +2153,15 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                           content: Text(
                                             NoesisL10n.tr(
                                               '🎉 {count} baralhos temáticos criados com sucesso! Bons estudos!',
-                                              {'count': savedDecks.length},
+                                              {'count': decksToSave.length},
                                             ),
                                           ),
                                           duration: const Duration(seconds: 4),
                                         ),
                                       );
 
-                                      if (savedDecks.isNotEmpty) {
-                                        _startStudySession(savedDecks.first);
+                                      if (decksToSave.isNotEmpty) {
+                                        _startStudySession(decksToSave.first);
                                       }
                                     } catch (e) {
                                       if (dialogCtx.mounted) setDialogState(() => isSavingAll = false);
