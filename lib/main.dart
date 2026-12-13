@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'core/constants.dart';
 import 'core/desktop_updater_service.dart';
 import 'core/desktop_window_service.dart';
+import 'core/gemini_service.dart';
 import 'core/localization/noesis_l10n.dart';
 import 'core/localization/noesis_locale_service.dart';
 import 'core/noesis_crm_service.dart';
@@ -68,6 +69,9 @@ void main() async {
     url: AsterConstants.supabaseUrl,
     anonKey: AsterConstants.supabaseAnonKey,
   );
+
+  // Restaurar chave/provedor de IA da conta ou do cache local
+  await GeminiService.loadSavedSettings();
 
   // Desativar download de fontes em runtime (utilizar fontes locais em assets/fonts/)
   GoogleFonts.config.allowRuntimeFetching = false;
@@ -595,6 +599,7 @@ class _RootScreenState extends State<RootScreen> {
       SupabaseService.loadWeeklyGoalMinutes(),
       SupabaseService.loadDailyGoalMinutes(),
       SupabaseService.loadConsistencyActivity(),
+      GeminiService.loadSavedSettings(),
     ]);
     await ShopService.instance.init();
     await RankingService.instance.init();

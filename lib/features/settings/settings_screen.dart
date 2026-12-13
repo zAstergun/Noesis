@@ -150,7 +150,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _testResult = null;
       _testSuccess = null;
     });
-    GeminiService.configure(
+    GeminiService.saveSettings(
       providerId: _selectedProviderId,
       modelName: modelName,
       key: _apiKeyController.text.trim(),
@@ -182,7 +182,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _testSuccess = true;
           _testResult = '$msg (${stopwatch.elapsedMilliseconds}ms)';
         });
-        GeminiService.configure(
+        GeminiService.saveSettings(
           providerId: _selectedProviderId,
           modelName: _modelController.text.trim(),
           key: _apiKeyController.text.trim(),
@@ -229,7 +229,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _isManualModelMode = false;
         });
 
-        GeminiService.configure(
+        GeminiService.saveSettings(
           providerId: 'google',
           modelName: _modelController.text.trim(),
           key: key,
@@ -271,17 +271,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  void _saveAiSettings() {
+  Future<void> _saveAiSettings() async {
     final key = _apiKeyController.text.trim();
     final mod = _modelController.text.trim();
     final url = _baseUrlController.text.trim();
 
-    GeminiService.configure(
+    await GeminiService.saveSettings(
       providerId: _selectedProviderId,
       modelName: mod,
       key: key,
       customBaseUrl: url,
     );
+    if (!mounted) return;
     setState(() {});
     ScaffoldMessenger.of(context)
       ..clearSnackBars()

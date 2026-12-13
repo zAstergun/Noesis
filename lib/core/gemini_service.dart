@@ -2,6 +2,11 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../features/quizzes/data/saved_exams_store_stub.dart'
+    if (dart.library.io) '../features/quizzes/data/saved_exams_store_io.dart'
+    if (dart.library.js_interop) '../features/quizzes/data/saved_exams_store_web.dart'
+    as local_store;
 import 'localization/agent_intent_keywords.dart';
 import 'localization/noesis_l10n.dart';
 import 'localization/noesis_locale_service.dart';
@@ -324,6 +329,8 @@ class GeminiService {
     apiKey = key;
   }
 
+  static const String _aiSettingsStorageKey = 'noesis_ai_settings_v1';
+
   static void configure({
     required String providerId,
     required String modelName,
@@ -334,6 +341,107 @@ class GeminiService {
     model = normalizeModel(providerId, modelName);
     apiKey = key;
     if (customBaseUrl != null) baseUrl = customBaseUrl;
+  }
+
+  /// Salva as configurações de IA localmente e na conta Supabase (`userMetadata`).
+  static Future<void> saveSettings({
+    required String providerId,
+    required String modelName,
+    required String key,
+    String? customBaseUrl,
+  }) async {
+    configure(
+      providerId: providerId,
+      modelName: modelName,
+      key: key,
+      customBaseUrl: customBaseUrl,
+    );
+
+    final payload = <String, dynamic>{
+      'provider': provider,
+      'model': model,
+      'api_key': apiKey ?? '',
+      'base_url': baseUrl,
+    };
+
+    try {
+      await local_store.writeSavedExamsRaw(_aiSettingsStorageKey, jsonEncode(payload));
+    } catch (e) {
+      debugPrint('Erro ao salvar configurações de IA localmente: $e');
+    }
+
+    try {
+      final client = Supabase.instance.client;
+      if (client.auth.currentUser != null) {
+        await client.auth.updateUser(
+          UserAttributes(data: {'noesis_ai_settings': payload}),
+        );
+      }
+    } catch (e) {
+      debugPrint('Erro ao sincronizar configurações de IA na conta: $e');
+    }
+  }
+
+  /// Carrega as configurações de IA da conta Supabase (prioridade) ou do cache local.
+  static Future<void> loadSavedSettings() async {
+    Map<String, dynamic>? remoteMap;
+    User? currentUser;
+    try {
+      final client = Supabase.instance.client;
+      currentUser = client.auth.currentUser;
+      final rawRemote = currentUser?.userMetadata?['noesis_ai_settings'];
+      if (rawRemote is Map) {
+        remoteMap = Map<String, dynamic>.from(rawRemote);
+      }
+    } catch (_) {
+      // Supabase ainda não inicializado ou indisponível
+    }
+
+    if (remoteMap != null) {
+      final remoteProv = (remoteMap['provider'] ?? 'google').toString().trim();
+      final remoteModel = (remoteMap['model'] ?? '').toString().trim();
+      final remoteKey = (remoteMap['api_key'] ?? '').toString().trim();
+      final remoteUrl = (remoteMap['base_url'] ?? '').toString().trim();
+      if (remoteKey.isNotEmpty || remoteProv.isNotEmpty) {
+        configure(
+          providerId: remoteProv.isNotEmpty ? remoteProv : 'google',
+          modelName: remoteModel,
+          key: remoteKey,
+          customBaseUrl: remoteUrl.isNotEmpty ? remoteUrl : null,
+        );
+        try {
+          await local_store.writeSavedExamsRaw(_aiSettingsStorageKey, jsonEncode(remoteMap));
+        } catch (_) {}
+        return;
+      }
+    }
+
+    try {
+      final rawLocal = await local_store.readSavedExamsRaw(_aiSettingsStorageKey);
+      if (rawLocal == null || rawLocal.trim().isEmpty) return;
+      final decoded = jsonDecode(rawLocal);
+      if (decoded is! Map) return;
+      final localMap = Map<String, dynamic>.from(decoded);
+      final localProv = (localMap['provider'] ?? 'google').toString().trim();
+      final localModel = (localMap['model'] ?? '').toString().trim();
+      final localKey = (localMap['api_key'] ?? '').toString().trim();
+      final localUrl = (localMap['base_url'] ?? '').toString().trim();
+      configure(
+        providerId: localProv.isNotEmpty ? localProv : 'google',
+        modelName: localModel,
+        key: localKey,
+        customBaseUrl: localUrl.isNotEmpty ? localUrl : null,
+      );
+      if (currentUser != null && localKey.isNotEmpty) {
+        try {
+          await Supabase.instance.client.auth.updateUser(
+            UserAttributes(data: {'noesis_ai_settings': localMap}),
+          );
+        } catch (_) {}
+      }
+    } catch (e) {
+      debugPrint('Erro ao carregar configurações de IA locais: $e');
+    }
   }
 
   static String normalizeModel(String providerId, String mod) {
