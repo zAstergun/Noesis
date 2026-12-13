@@ -211,6 +211,7 @@ class _QuizScreenState extends State<QuizScreen> {
   bool _hasShownTimeUpAlert = false;
   bool _timeExpiredThisSession = false;
   bool _isReviewingSavedAttempt = false;
+  bool _hideExamTimer = false;
 
   @override
   void initState() {
@@ -317,7 +318,7 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   void _handleTimeExpired() {
-    if (!mounted || _activeQuestions == null || _hasShownTimeUpAlert) return;
+    if (!mounted || _activeQuestions == null || _hasShownTimeUpAlert || _hideExamTimer) return;
     _hasShownTimeUpAlert = true;
     setState(() {});
     showDialog<void>(
@@ -1717,10 +1718,47 @@ class _QuizScreenState extends State<QuizScreen> {
             ),
             const SizedBox(width: 8),
 
-            // Timer Pill
+            // Timer Pill (clicável para ocultar/mostrar o cronômetro durante o simulado)
             ValueListenableBuilder<int>(
               valueListenable: _timerNotifier,
               builder: (context, secs, _) {
+                if (_hideExamTimer && !_isReviewingSavedAttempt) {
+                  return Tooltip(
+                    message: context.tr('Toque para mostrar o cronômetro'),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                      onTap: () => setState(() => _hideExamTimer = false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: AsterTheme.card(context),
+                          borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                          boxShadow: AsterConstants.claySubtleShadow,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.timer_off_outlined,
+                              size: 16,
+                              color: AsterTheme.textMuted(context),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              context.tr('Sem cronômetro'),
+                              style: GoogleFonts.manrope(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AsterTheme.textMuted(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
                 final isExpired = !_isReviewingSavedAttempt && (secs <= 0 || _timeExpiredThisSession);
                 final isWarning = !_isReviewingSavedAttempt && !isExpired && secs <= 60;
                 final pillColor = isExpired
@@ -1731,31 +1769,42 @@ class _QuizScreenState extends State<QuizScreen> {
                     : (isWarning ? AsterConstants.ambar : AsterTheme.primary(context));
                 final textColor = isExpired ? AsterConstants.coral : AsterTheme.text(context);
 
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: pillColor,
+                return Tooltip(
+                  message: _isReviewingSavedAttempt
+                      ? context.tr('Tempo registrado na tentativa')
+                      : context.tr('Toque para ocultar o cronômetro'),
+                  child: InkWell(
                     borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                    boxShadow: AsterConstants.claySubtleShadow,
-                    border: isExpired ? Border.all(color: AsterConstants.coral.withValues(alpha: 0.55)) : null,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        isExpired ? Icons.timer_off_outlined : Icons.timer_outlined,
-                        size: 16,
-                        color: iconColor,
+                    onTap: _isReviewingSavedAttempt
+                        ? null
+                        : () => setState(() => _hideExamTimer = true),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: pillColor,
+                        borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                        boxShadow: AsterConstants.claySubtleShadow,
+                        border: isExpired ? Border.all(color: AsterConstants.coral.withValues(alpha: 0.55)) : null,
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        isExpired ? context.tr('00:00 · Esgotado') : _formatTimer(secs),
-                        style: GoogleFonts.jetBrainsMono(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: textColor,
-                        ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isExpired ? Icons.timer_off_outlined : Icons.timer_outlined,
+                            size: 16,
+                            color: iconColor,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isExpired ? context.tr('00:00 · Esgotado') : _formatTimer(secs),
+                            style: GoogleFonts.jetBrainsMono(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: textColor,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 );
               },
@@ -4919,6 +4968,65 @@ class _QuizScreenState extends State<QuizScreen> {
             ),
             const SizedBox(height: 16),
           ],
+
+          // ── Opção: Fazer sem cronômetro visível ──
+          InkWell(
+            borderRadius: BorderRadius.circular(AsterConstants.radiusMedium),
+            onTap: _isGenerating ? null : () => setState(() => _hideExamTimer = !_hideExamTimer),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AsterTheme.surfaceAlt(context),
+                borderRadius: BorderRadius.circular(AsterConstants.radiusMedium),
+                border: Border.all(
+                  color: _hideExamTimer
+                      ? AsterTheme.primary(context).withValues(alpha: 0.45)
+                      : Colors.transparent,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _hideExamTimer ? Icons.timer_off_outlined : Icons.timer_outlined,
+                    size: 18,
+                    color: _hideExamTimer
+                        ? AsterTheme.primary(context)
+                        : AsterTheme.textMuted(context),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          context.tr('Fazer sem cronômetro visível'),
+                          style: GoogleFonts.manrope(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AsterTheme.text(context),
+                          ),
+                        ),
+                        Text(
+                          context.tr('Oculta o tempo rodando e evita avisos de tempo esgotado'),
+                          style: GoogleFonts.manrope(
+                            fontSize: 11,
+                            color: AsterTheme.textMuted(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch.adaptive(
+                    value: _hideExamTimer,
+                    onChanged: _isGenerating
+                        ? null
+                        : (v) => setState(() => _hideExamTimer = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
 
           // ── Botões de Ação Final ──
           Builder(
