@@ -1796,9 +1796,32 @@ class GeminiService {
     }
 
     try {
-      final parsed = await compute(_parseJsonPayload, text);
-      if (parsed.isNotEmpty) {
-        final item = parsed.first;
+      String cleanJson = text.trim();
+      if (cleanJson.startsWith('```json')) {
+        cleanJson = cleanJson.substring(7);
+      } else if (cleanJson.startsWith('```')) {
+        cleanJson = cleanJson.substring(3);
+      }
+      if (cleanJson.endsWith('```')) {
+        cleanJson = cleanJson.substring(0, cleanJson.length - 3);
+      }
+      cleanJson = cleanJson.trim();
+
+      final firstBrace = cleanJson.indexOf('{');
+      final lastBrace = cleanJson.lastIndexOf('}');
+      Map<String, dynamic>? item;
+      if (firstBrace != -1 && lastBrace > firstBrace) {
+        final decoded = jsonDecode(cleanJson.substring(firstBrace, lastBrace + 1));
+        if (decoded is Map) {
+          item = Map<String, dynamic>.from(decoded);
+        }
+      }
+      if (item == null) {
+        final parsed = await compute(_parseJsonPayload, text);
+        if (parsed.isNotEmpty) item = parsed.first;
+      }
+
+      if (item != null) {
         final rawTitle = (item['title'] as String?)?.trim() ?? '';
         final rawSubject = (item['subject'] as String?)?.trim() ?? '';
         final cleanTitle = _isOpaqueDeckCode(rawTitle) ? '' : rawTitle;
@@ -2093,21 +2116,6 @@ class GeminiService {
   }) {
     if (cards.isEmpty) return '';
 
-    // 1. Tenta aproveitar tags significativas dos cartões
-    final tagCounts = <String, int>{};
-    for (final card in cards) {
-      for (final rawTag in card.tags) {
-        final tag = rawTag.replaceAll('_', ' ').replaceAll('::', ' · ').trim();
-        if (tag.length < 3 || _isOpaqueDeckCode(tag)) continue;
-        tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
-      }
-    }
-    if (tagCounts.isNotEmpty) {
-      final sortedTags = tagCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-      return sortedTags.first.key;
-    }
-
-    // 2. Extrai termos mais frequentes do conteúdo real (frente + verso)
     const stopWords = <String>{
       'que', 'para', 'com', 'uma', 'uns', 'umas', 'dos', 'das', 'nos', 'nas', 'por', 'como',
       'qual', 'quais', 'quem', 'onde', 'quando', 'sobre', 'entre', 'mais', 'menos', 'muito',
@@ -2118,6 +2126,22 @@ class GeminiService {
       'into', 'about', 'cada', 'todo', 'toda', 'todos', 'todas', 'aqui', 'ali',
       'tambem', 'também', 'assim', 'entao', 'então', 'porque', 'pois', 'mas', 'nem',
     };
+
+    // 1. Tenta aproveitar tags significativas dos cartões
+    final tagCounts = <String, int>{};
+    for (final card in cards) {
+      for (final rawTag in card.tags) {
+        final tag = rawTag.replaceAll('_', ' ').replaceAll('::', ' · ').trim();
+        if (tag.length < 3 || stopWords.contains(tag.toLowerCase()) || _isOpaqueDeckCode(tag)) continue;
+        tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
+      }
+    }
+    if (tagCounts.isNotEmpty) {
+      final sortedTags = tagCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      return sortedTags.first.key;
+    }
+
+    // 2. Extrai termos mais frequentes do conteúdo real (frente + verso)
 
     final termCounts = <String, int>{};
     final originalCase = <String, String>{};
