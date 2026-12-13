@@ -1622,35 +1622,67 @@ class GeminiService {
 
     final key = apiKey?.trim() ?? '';
     final cleanModel = normalizeModel(provider, model);
+    final sanitizedBaseTitle = _sanitizeDeckBaseTitle(baseTitle);
 
     if (provider != 'custom' && key.isEmpty) {
       return _autonomousSplitFlashcards(cards, baseTitle, baseSubject, cleanTarget);
     }
 
     final targetDecks = (cards.length / cleanTarget).ceil().clamp(2, 50);
-    final sampleCards = cards.take(120).toList();
+    // Amostra distribuída por todo o baralho (não apenas os primeiros 120 cartões)
+    final sampleCount = cards.length <= 120 ? cards.length : 120;
+    final sampleCards = <Flashcard>[];
+    final sampleOriginalIndices = <int>[];
+    if (cards.length <= 120) {
+      for (int i = 0; i < cards.length; i++) {
+        sampleCards.add(cards[i]);
+        sampleOriginalIndices.add(i);
+      }
+    } else {
+      final step = cards.length / sampleCount;
+      for (int k = 0; k < sampleCount; k++) {
+        final origIdx = (k * step).floor().clamp(0, cards.length - 1);
+        sampleCards.add(cards[origIdx]);
+        sampleOriginalIndices.add(origIdx);
+      }
+    }
+
     final summaries = sampleCards.asMap().entries.map((e) {
       final i = e.key;
       final c = e.value;
-      final front = c.front.replaceAll(RegExp(r'\s+'), ' ').trim();
-      final frontSnippet = front.length > 70 ? '${front.substring(0, 70)}...' : front;
-      final back = c.back.replaceAll(RegExp(r'\s+'), ' ').trim();
-      final backSnippet = back.length > 70 ? '${back.substring(0, 70)}...' : back;
-      final tags = c.tags.isNotEmpty ? ' [tags: ${c.tags.join(",")}]' : '';
-      return '{"i": $i, "q": "$frontSnippet", "a": "$backSnippet"$tags}';
+      final front = _stripCardMarkup(c.front);
+      final frontSnippet = front.length > 80 ? '${front.substring(0, 80)}...' : front;
+      final back = _stripCardMarkup(c.back);
+      final backSnippet = back.length > 80 ? '${back.substring(0, 80)}...' : back;
+      return jsonEncode({
+        'i': i,
+        'q': frontSnippet,
+        'a': backSnippet,
+        if (c.tags.isNotEmpty) 'tags': c.tags.take(4).toList(),
+      });
     }).join(',\n');
 
     final aiLang = NoesisLocaleService.activeAiLanguageName;
     final resolvedSubject = baseSubject.isNotEmpty ? baseSubject : NoesisL10n.tr('Geral');
+    final titleContextHint = sanitizedBaseTitle.isNotEmpty
+        ? NoesisL10n.tr('Título/Arquivo de origem: "{title}" ({subject}).', {
+            'title': sanitizedBaseTitle,
+            'subject': resolvedSubject,
+          })
+        : NoesisL10n.tr(
+            'O nome original do arquivo/baralho ("{raw}") é apenas um código interno; IGNORE esse código e nomeie os baralhos exclusivamente pelo conteúdo real dos cartões.',
+            {'raw': baseTitle},
+          );
+
     final prompt = NoesisL10n.tr(
       'Você é um especialista em pedagogia e organização cognitiva de flashcards (idioma: {aiLang}).\n'
-      'Temos um conjunto de {total} flashcards com o tema geral "{title}" ({subject}).\n'
+      'Temos um conjunto de {total} flashcards ({subject}). {titleHint}\n'
       'O usuário quer dividir este conjunto em baralhos menores com aproximadamente {target} cartões cada (totalizando cerca de {decksCount} baralhos temáticos).\n'
-      'Analise os tópicos e separe-os em {decksCount} baralhos temáticos específicos, coesos e bem estruturados.\n\n'
-      'Para cada baralho:\n'
-      '- "title": Título temático específico, claro e profissional (ex: "{title} - Part 1", "{title} - Part 2").\n'
-      '- "subject": Matéria ou disciplina refinada.\n'
-      '- "description": Breve descrição pedagógica do foco deste baralho.\n'
+      'Analise cuidadosamente as perguntas, respostas e tags dos cartões antes de nomear e separe-os em {decksCount} baralhos temáticos específicos, coesos e com nomes claros.\n\n'
+      'Regras para cada baralho:\n'
+      '- "title": Título temático específico, claro e fiel ao conteúdo dos cartões desse grupo (NUNCA use códigos internos como "Basic-ae351", hashes, UUIDs ou títulos genéricos como "Parte 1").\n'
+      '- "subject": Matéria ou disciplina refinada de acordo com os cartões.\n'
+      '- "description": Breve descrição pedagógica do foco real deste baralho.\n'
       '- "color_hex": Código hexadecimal de cor (ex: "7C6CF0", "4EBA88", "F5A623", "FF7A90", "4A6BF5", "38B6FF").\n'
       '- "card_indices": Array com os números dos índices inteiros (0 a {maxIdx}) dos cartões pertencentes a este baralho. Todos os índices devem ser atribuídos.\n\n'
       'Cards:\n[\n{summaries}\n]\n\n'
@@ -1667,7 +1699,7 @@ class GeminiService {
       {
         'aiLang': aiLang,
         'total': cards.length,
-        'title': baseTitle,
+        'titleHint': titleContextHint,
         'subject': resolvedSubject,
         'target': cleanTarget,
         'decksCount': targetDecks,
@@ -1733,24 +1765,31 @@ class GeminiService {
         final rawIndices = item['card_indices'];
         if (rawIndices is List) {
           for (final idxObj in rawIndices) {
-            final idx = (idxObj as num?)?.toInt();
-            if (idx != null && idx >= 0 && idx < cards.length) {
-              if (!assignedCardIndices.contains(idx)) {
-                assignedCardIndices.add(idx);
-                deckCards.add(cards[idx]);
+            final sampleIdx = (idxObj as num?)?.toInt();
+            if (sampleIdx != null && sampleIdx >= 0 && sampleIdx < sampleOriginalIndices.length) {
+              final realIdx = sampleOriginalIndices[sampleIdx];
+              if (!assignedCardIndices.contains(realIdx)) {
+                assignedCardIndices.add(realIdx);
+                deckCards.add(cards[realIdx]);
               }
             }
           }
         }
 
         if (deckCards.isNotEmpty || i == 0) {
-          final fallbackPartTitle = NoesisL10n.tr(
-            '{title} · Parte {part}',
-            {'title': baseTitle, 'part': '${i + 1}'},
+          final inferredChunkTopic = _inferTopicLabelFromCards(
+            deckCards.isNotEmpty ? deckCards : cards,
+            fallbackSubject: subject.isNotEmpty ? subject : baseSubject,
           );
+          final cleanedAiTitle = _isOpaqueDeckCode(title) ? '' : title;
+          final fallbackPartTitle = inferredChunkTopic.isNotEmpty
+              ? inferredChunkTopic
+              : (sanitizedBaseTitle.isNotEmpty
+                  ? NoesisL10n.tr('{title} · Parte {part}', {'title': sanitizedBaseTitle, 'part': '${i + 1}'})
+                  : NoesisL10n.tr('Baralho Temático {part}', {'part': '${i + 1}'}));
           resultDecks.add(FlashcardDeck(
             id: 'deck-ai-${DateTime.now().millisecondsSinceEpoch}-$i',
-            title: title.isNotEmpty ? title : fallbackPartTitle,
+            title: cleanedAiTitle.isNotEmpty ? cleanedAiTitle : fallbackPartTitle,
             subject: subject.isNotEmpty ? subject : baseSubject,
             description: description,
             cards: deckCards,
@@ -1791,6 +1830,109 @@ class GeminiService {
     }
   }
 
+  static String _stripCardMarkup(String raw) {
+    return raw
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll(RegExp(r'\{\{c\d+::([^:}]+)(?:::[^}]*)?\}\}'), r'$1')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  static bool _isOpaqueDeckCode(String title) {
+    final clean = title.trim();
+    if (clean.isEmpty) return true;
+    final lower = clean.toLowerCase();
+    // Códigos internos comuns de Anki/importação: "Basic-ae351", "Cloze-12ab", UUIDs, hashes, "deck-123"
+    if (RegExp(r'^(?:basic|cloze|anki|deck|baralho|card|cards|import|untitled|novo|new)[-_ ]*[a-f0-9]{3,}$',
+            caseSensitive: false)
+        .hasMatch(lower)) {
+      return true;
+    }
+    if (RegExp(r'^[a-z0-9]{2,10}-[a-f0-9]{4,}$', caseSensitive: false).hasMatch(lower)) {
+      return true;
+    }
+    if (RegExp(r'^[a-f0-9-]{8,}$', caseSensitive: false).hasMatch(lower)) {
+      return true;
+    }
+    if (lower == 'basic' || lower == 'cloze' || lower == 'default' || lower == 'untitled') {
+      return true;
+    }
+    return false;
+  }
+
+  static String _sanitizeDeckBaseTitle(String rawTitle) {
+    var clean = rawTitle.trim();
+    clean = clean.replaceFirst(RegExp(r'\.(apkg|csv|txt|json|md|pdf)$', caseSensitive: false), '').trim();
+    if (_isOpaqueDeckCode(clean)) return '';
+    clean = clean.replaceAll('_', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    return _isOpaqueDeckCode(clean) ? '' : clean;
+  }
+
+  static String _inferTopicLabelFromCards(
+    List<Flashcard> cards, {
+    String fallbackSubject = '',
+  }) {
+    if (cards.isEmpty) return '';
+
+    // 1. Tenta aproveitar tags significativas dos cartões
+    final tagCounts = <String, int>{};
+    for (final card in cards) {
+      for (final rawTag in card.tags) {
+        final tag = rawTag.replaceAll('_', ' ').replaceAll('::', ' · ').trim();
+        if (tag.length < 3 || _isOpaqueDeckCode(tag)) continue;
+        tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
+      }
+    }
+    if (tagCounts.isNotEmpty) {
+      final sortedTags = tagCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      return sortedTags.first.key;
+    }
+
+    // 2. Extrai termos mais frequentes do conteúdo real (frente + verso)
+    const stopWords = <String>{
+      'que', 'para', 'com', 'uma', 'uns', 'umas', 'dos', 'das', 'nos', 'nas', 'por', 'como',
+      'qual', 'quais', 'quem', 'onde', 'quando', 'sobre', 'entre', 'mais', 'menos', 'muito',
+      'sem', 'sob', 'isso', 'isto', 'esse', 'essa', 'este', 'esta', 'sao', 'são', 'ser',
+      'tem', 'ter', 'foi', 'era', 'pode', 'podem', 'the', 'and', 'for', 'with', 'that',
+      'this', 'from', 'what', 'which', 'when', 'where', 'how', 'why', 'are', 'was', 'were',
+      'have', 'has', 'had', 'not', 'but', 'you', 'your', 'can', 'use', 'used', 'using',
+      'into', 'about', 'cada', 'todo', 'toda', 'todos', 'todas', 'aqui', 'ali',
+      'tambem', 'também', 'assim', 'entao', 'então', 'porque', 'pois', 'mas', 'nem',
+    };
+
+    final termCounts = <String, int>{};
+    final originalCase = <String, String>{};
+    for (final card in cards.take(80)) {
+      final text = '${_stripCardMarkup(card.front)} ${_stripCardMarkup(card.back)}';
+      for (final match in RegExp(r"[A-Za-zÀ-ÿ0-9+#]{3,}").allMatches(text)) {
+        final raw = match.group(0)!;
+        final lower = raw.toLowerCase();
+        if (stopWords.contains(lower)) continue;
+        if (RegExp(r'^\d+$').hasMatch(lower)) continue;
+        termCounts[lower] = (termCounts[lower] ?? 0) + 1;
+        originalCase.putIfAbsent(lower, () => raw);
+      }
+    }
+
+    if (termCounts.isNotEmpty) {
+      final sorted = termCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      final topTerms = sorted.take(2).map((e) {
+        final word = originalCase[e.key] ?? e.key;
+        if (word.length <= 1) return word.toUpperCase();
+        return word[0].toUpperCase() + word.substring(1);
+      }).toList();
+      if (topTerms.isNotEmpty) {
+        return topTerms.join(' & ');
+      }
+    }
+
+    final cleanSubj = fallbackSubject.trim();
+    if (cleanSubj.isNotEmpty && cleanSubj != NoesisL10n.tr('Geral')) {
+      return cleanSubj;
+    }
+    return '';
+  }
+
   // ALGORITMO AUTÔNOMO DE CLUSTERIZAÇÃO TEMÁTICA DE FLASHCARDS (OFFLINE / ZERO-LATENCY)
   static List<FlashcardDeck> _autonomousSplitFlashcards(
     List<Flashcard> cards,
@@ -1799,11 +1941,16 @@ class GeminiService {
     int targetCardsPerDeck = 30,
   ]) {
     final cleanTarget = targetCardsPerDeck.clamp(10, 200);
+    final sanitizedBaseTitle = _sanitizeDeckBaseTitle(baseTitle);
+    final globalTopic = sanitizedBaseTitle.isNotEmpty
+        ? sanitizedBaseTitle
+        : _inferTopicLabelFromCards(cards, fallbackSubject: baseSubject);
+
     if (cards.length <= 20) {
       return [
         FlashcardDeck(
           id: 'deck-${DateTime.now().millisecondsSinceEpoch}',
-          title: baseTitle.isNotEmpty ? baseTitle : NoesisL10n.tr('Novo Baralho'),
+          title: globalTopic.isNotEmpty ? globalTopic : NoesisL10n.tr('Novo Baralho'),
           subject: baseSubject.isNotEmpty ? baseSubject : NoesisL10n.tr('Geral'),
           description: NoesisL10n.tr(
             'Baralho com {count} cartões.',
@@ -1817,8 +1964,8 @@ class GeminiService {
 
     const colors = ['7C6CF0', '4EBA88', 'F5A623', 'FF7A90', '4A6BF5', '38B6FF'];
 
-    // 1. Clusterização com base no tema e quantidade desejada
-    final lowerTitle = baseTitle.toLowerCase();
+    // 1. Clusterização com base no tema real (título sanitizado + conteúdo dos cartões)
+    final lowerTitle = globalTopic.toLowerCase();
     final lowerSubject = baseSubject.toLowerCase();
 
     final numDecks = (cards.length / cleanTarget).ceil().clamp(2, 60);
@@ -1880,15 +2027,26 @@ class GeminiService {
       if (subList.isEmpty) continue;
 
       final partNum = i + 1;
+      final chunkTopic = _inferTopicLabelFromCards(subList, fallbackSubject: baseSubject);
       final suffix = i < themeSuffixes.length
           ? themeSuffixes[i]
           : NoesisL10n.tr('Módulo {part}', {'part': '$partNum'});
-      final title = numDecks <= 5
-          ? '$baseTitle · $suffix'
-          : NoesisL10n.tr(
-              '{title} · Parte {part}: {suffix}',
-              {'title': baseTitle, 'part': '$partNum', 'suffix': suffix},
-            );
+
+      final String prefix = sanitizedBaseTitle.isNotEmpty
+          ? sanitizedBaseTitle
+          : (chunkTopic.isNotEmpty ? chunkTopic : NoesisL10n.tr('Baralho'));
+
+      final String title;
+      if (sanitizedBaseTitle.isNotEmpty && chunkTopic.isNotEmpty && chunkTopic.toLowerCase() != sanitizedBaseTitle.toLowerCase()) {
+        title = '$sanitizedBaseTitle · $chunkTopic';
+      } else if (numDecks <= 5) {
+        title = '$prefix · $suffix';
+      } else {
+        title = NoesisL10n.tr(
+          '{title} · Parte {part}: {suffix}',
+          {'title': prefix, 'part': '$partNum', 'suffix': suffix},
+        );
+      }
 
       decks.add(
         FlashcardDeck(
