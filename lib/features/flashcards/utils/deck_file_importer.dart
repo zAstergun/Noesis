@@ -231,12 +231,16 @@ class DeckFileImporter {
       final dbBytes = _prepareSqliteBytes(rawBytes);
       if (dbBytes.length < 16) continue;
 
-      // Tentar extrair o nome real do baralho da tabela 'col'
+      // Tentar extrair o nome real do baralho da tabela 'col' (evitando nomes de modelos/campos do Anki como Basic-ae351)
       try {
         final textPreview = utf8.decode(dbBytes, allowMalformed: true);
         final ptDefaultDeck = NoesisL10n.tr('Padrão', null, 'br');
         final activeDefaultDeck = NoesisL10n.tr('Padrão');
-        final deckMatches = RegExp(r'"name":\s*"([^"]+)"').allMatches(textPreview);
+        final decksSectionMatch = RegExp(r'"decks"\s*:\s*\{').firstMatch(textPreview);
+        final searchSlice = decksSectionMatch != null
+            ? textPreview.substring(decksSectionMatch.start)
+            : textPreview;
+        final deckMatches = RegExp(r'"name":\s*"([^"]+)"').allMatches(searchSlice);
         for (final m in deckMatches) {
           final n = m.group(1);
           if (n != null &&
@@ -246,8 +250,11 @@ class DeckFileImporter {
               !n.startsWith('Default::') &&
               !n.startsWith('$ptDefaultDeck::') &&
               !n.startsWith('$activeDefaultDeck::')) {
-            detectedTitle = _cleanHtml(n.replaceAll('::', ' - ')).trim();
-            break;
+            final cleaned = _cleanHtml(n.replaceAll('::', ' - ')).trim();
+            if (!_isOpaqueAnkiModelOrFieldName(cleaned)) {
+              detectedTitle = cleaned;
+              break;
+            }
           }
         }
       } catch (_) {}
@@ -308,6 +315,38 @@ class DeckFileImporter {
       isAnkiFormat: cards.isNotEmpty,
       parsedCards: cards,
     );
+  }
+
+  static bool _isOpaqueAnkiModelOrFieldName(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return true;
+    final lower = trimmed.toLowerCase();
+    const blocked = {
+      'basic',
+      'cloze',
+      'front',
+      'back',
+      'frente',
+      'verso',
+      'text',
+      'extra',
+      'image occlusion',
+      'basic (and reversed card)',
+      'basic (optional reversed card)',
+      'basic (type in the answer)',
+    };
+    if (blocked.contains(lower)) return true;
+    if (RegExp(r'^(basic|cloze|card|cart[aã]o|model|note)[-_ ]*[a-f0-9]{4,}$', caseSensitive: false)
+        .hasMatch(trimmed)) {
+      return true;
+    }
+    if (RegExp(r'^(basic|cloze)\s*\([^)]+\)(-[a-f0-9]+)?$', caseSensitive: false).hasMatch(trimmed)) {
+      return true;
+    }
+    if (RegExp(r'^(card|cart[aã]o)\s*\d+$', caseSensitive: false).hasMatch(trimmed)) {
+      return true;
+    }
+    return false;
   }
 
   /// Descomprime Zstandard se o arquivo começar com a assinatura mágica do Zstd (0x28 0xB5 0x2F 0xFD)

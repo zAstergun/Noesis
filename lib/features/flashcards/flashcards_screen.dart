@@ -1206,8 +1206,16 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                 const SizedBox(width: 8),
                               ],
                               SoftClayPillButton(
-                                text: dialogCtx.tr('Salvar Baralho ({count}) 🚀', {'count': editableCards.length}),
-                                icon: Icons.check_circle_rounded,
+                                text: isSaving
+                                    ? dialogCtx.tr('Salvando baralho...')
+                                    : dialogCtx.tr('Salvar Baralho ({count}) 🚀', {'count': editableCards.length}),
+                                icon: isSaving ? Icons.hourglass_top_rounded : Icons.check_circle_rounded,
+                                color: isSaving
+                                    ? (isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset)
+                                    : null,
+                                textColor: isSaving
+                                    ? (isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted)
+                                    : null,
                                 onPressed: isSaving
                                     ? null
                                     : () async {
@@ -1297,7 +1305,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                             createdAt: DateTime.now(),
                                           );
 
-                                          await _persistDeck(deck);
+                                          await _persistDecks([deck]);
                                           if (dialogCtx.mounted) Navigator.pop(dialogCtx);
                                           if (!mounted) return;
                                           await _loadDecks();
@@ -1313,7 +1321,6 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                               ),
                                             ),
                                           );
-                                          _startStudySession(deck);
                                         } catch (e) {
                                           if (dialogCtx.mounted) setDialogState(() => isSaving = false);
                                           if (!mounted) return;
@@ -2159,10 +2166,6 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                           duration: const Duration(seconds: 4),
                                         ),
                                       );
-
-                                      if (decksToSave.isNotEmpty) {
-                                        _startStudySession(decksToSave.first);
-                                      }
                                     } catch (e) {
                                       if (dialogCtx.mounted) setDialogState(() => isSavingAll = false);
                                       if (!mounted) return;
@@ -4203,10 +4206,15 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: AsterConstants.coral),
               onPressed: () async {
-                await _deleteDeckById(deck.id);
                 if (ctx.mounted) {
                   Navigator.pop(ctx);
                 }
+                if (mounted) {
+                  setState(() {
+                    _decks.removeWhere((d) => d.id == deck.id);
+                  });
+                }
+                await _deleteDeckById(deck.id);
                 if (!mounted) return;
                 await _loadDecks();
                 if (!mounted) return;
@@ -5397,52 +5405,56 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
 
           // Progress Bar & Stats
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                children: [
-                  Text(
-                    context.tr(
-                      '{cards} cartões · {mastered} dominados',
-                      {'cards': deck.cardCount, 'mastered': deck.masteredCount},
-                    ),
-                    style: GoogleFonts.manrope(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
-                    ),
-                  ),
-                  if (deck.cards.length > 20) ...[
-                    const SizedBox(width: 6),
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _openSplitExistingDeckDialog(deck),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AsterTheme.primary(context).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.splitscreen_rounded, size: 10, color: AsterTheme.primary(context)),
-                            const SizedBox(width: 3),
-                            Text(
-                              context.tr('Dividir IA ✨'),
-                              style: GoogleFonts.manrope(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                                color: AsterTheme.primary(context),
-                              ),
-                            ),
-                          ],
-                        ),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      context.tr(
+                        '{cards} cartões · {mastered} dominados',
+                        {'cards': deck.cardCount, 'mastered': deck.masteredCount},
+                      ),
+                      style: GoogleFonts.manrope(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
                       ),
                     ),
+                    if (deck.cards.length > 20)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _openSplitExistingDeckDialog(deck),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AsterTheme.primary(context).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(AsterConstants.radiusPill),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.splitscreen_rounded, size: 10, color: AsterTheme.primary(context)),
+                              const SizedBox(width: 4),
+                              Text(
+                                context.tr('Dividir IA ✨'),
+                                style: GoogleFonts.manrope(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AsterTheme.primary(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
-                ],
+                ),
               ),
+              const SizedBox(width: 10),
               Text(
                 context.tr('{pct}% dominado', {'pct': (progress * 100).toInt()}),
                 style: GoogleFonts.manrope(

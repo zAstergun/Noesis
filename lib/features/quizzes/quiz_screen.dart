@@ -4945,7 +4945,7 @@ class _QuizScreenState extends State<QuizScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
 
           if (_isGenerating && _generatedTotal > GeminiService.quizBatchSize) ...[
             ClipRRect(
@@ -5026,7 +5026,7 @@ class _QuizScreenState extends State<QuizScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 24),
 
           // ── Botões de Ação Final ──
           Builder(

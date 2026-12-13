@@ -2415,13 +2415,17 @@ class SupabaseService {
 
   static Future<void> deleteFlashcardDeck(String deckId) async {
     _inMemoryFlashcardDecks.removeWhere((d) => d.id == deckId);
+    _decksUpdatedAtById.remove(deckId);
     if (currentUser != null) {
+      _decksCacheUid = currentUser!.id;
+      _decksCacheAt = DateTime.now();
       try {
         await client
             .from('noesis_flashcard_decks')
             .delete()
             .eq('id', deckId)
-            .eq('user_id', currentUser!.id);
+            .eq('user_id', currentUser!.id)
+            .timeout(const Duration(seconds: 15));
       } catch (e) {
         debugPrint('Erro ao excluir baralho no Supabase: $e');
       }
