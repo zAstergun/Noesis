@@ -1491,8 +1491,10 @@ class SupabaseService {
   static DateTime? _calendarCacheAt;
   static String? _decksCacheUid;
   static DateTime? _decksCacheAt;
+  static final Map<String, String> _decksUpdatedAtById = {};
   static String? _notebooksCacheUid;
   static DateTime? _notebooksCacheAt;
+  static final Map<String, String> _notebooksUpdatedAtById = {};
 
   static void invalidateUserDataCaches() {
     _sessionsCacheUid = null;
@@ -1502,8 +1504,10 @@ class SupabaseService {
     _calendarCacheAt = null;
     _decksCacheUid = null;
     _decksCacheAt = null;
+    _decksUpdatedAtById.clear();
     _notebooksCacheUid = null;
     _notebooksCacheAt = null;
+    _notebooksUpdatedAtById.clear();
   }
 
   static Future<List<Map<String, dynamic>>> getStudySessions({
@@ -2261,17 +2265,86 @@ class SupabaseService {
       return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
     }
     try {
+      // Sync incremental: checa apenas (id, updated_at) antes de baixar payloads completos de cartões
+      if (!forceRefresh && _decksCacheUid == uid && _decksUpdatedAtById.isNotEmpty) {
+        final metaRes = await client
+            .from('noesis_flashcard_decks')
+            .select('id, updated_at')
+            .eq('user_id', uid)
+            .order('created_at', ascending: false);
+        final metaRows = (metaRes as List).map((r) => Map<String, dynamic>.from(r as Map)).toList();
+        final remoteOrderIds = <String>[];
+        final changedIds = <String>[];
+        final nextUpdatedMap = <String, String>{};
+
+        for (final row in metaRows) {
+          final id = row['id']?.toString() ?? '';
+          if (id.isEmpty) continue;
+          final upd = row['updated_at']?.toString() ?? '';
+          remoteOrderIds.add(id);
+          nextUpdatedMap[id] = upd;
+          if (_decksUpdatedAtById[id] != upd) {
+            changedIds.add(id);
+          }
+        }
+
+        if (changedIds.isEmpty) {
+          final existingById = {for (final d in _inMemoryFlashcardDecks) d.id: d};
+          final reordered = [
+            for (final id in remoteOrderIds)
+              if (existingById.containsKey(id)) existingById[id]!,
+          ];
+          _inMemoryFlashcardDecks
+            ..clear()
+            ..addAll(reordered);
+          _decksUpdatedAtById
+            ..clear()
+            ..addAll(nextUpdatedMap);
+          _decksCacheAt = DateTime.now();
+          return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
+        }
+
+        final changedRes = await client
+            .from('noesis_flashcard_decks')
+            .select()
+            .eq('user_id', uid)
+            .inFilter('id', changedIds);
+        final changedDecks = {
+          for (final row in (changedRes as List))
+            (row['id']?.toString() ?? ''): FlashcardDeck.fromMap(Map<String, dynamic>.from(row)),
+        };
+        final existingById = {for (final d in _inMemoryFlashcardDecks) d.id: d};
+        final merged = <FlashcardDeck>[
+          for (final id in remoteOrderIds)
+            if (changedDecks.containsKey(id))
+              changedDecks[id]!
+            else if (existingById.containsKey(id))
+              existingById[id]!,
+        ];
+        _inMemoryFlashcardDecks
+          ..clear()
+          ..addAll(merged);
+        _decksUpdatedAtById
+          ..clear()
+          ..addAll(nextUpdatedMap);
+        _decksCacheUid = uid;
+        _decksCacheAt = DateTime.now();
+        return List<FlashcardDeck>.from(_inMemoryFlashcardDecks);
+      }
+
       final res = await client
           .from('noesis_flashcard_decks')
           .select()
           .eq('user_id', uid)
           .order('created_at', ascending: false);
-      final decks = (res as List)
-          .map((row) => FlashcardDeck.fromMap(Map<String, dynamic>.from(row)))
-          .toList();
+      final rows = (res as List).map((row) => Map<String, dynamic>.from(row)).toList();
+      final decks = rows.map(FlashcardDeck.fromMap).toList();
       _inMemoryFlashcardDecks
         ..clear()
         ..addAll(decks);
+      _decksUpdatedAtById
+        ..clear()
+        ..addEntries(rows.map((r) => MapEntry(r['id']?.toString() ?? '', r['updated_at']?.toString() ?? '')));
       _decksCacheUid = uid;
       _decksCacheAt = DateTime.now();
       return decks;
@@ -2365,17 +2438,86 @@ class SupabaseService {
         return List<StudyNotebook>.from(_inMemoryNotebooks);
       }
       try {
+        // Sync incremental: checa apenas (id, updated_at) antes de baixar o conteúdo completo das notas
+        if (!forceRefresh && _notebooksCacheUid == uid && _notebooksUpdatedAtById.isNotEmpty) {
+          final metaRes = await client
+              .from('noesis_study_notebooks')
+              .select('id, updated_at')
+              .eq('user_id', uid)
+              .order('created_at', ascending: false);
+          final metaRows = (metaRes as List).map((r) => Map<String, dynamic>.from(r as Map)).toList();
+          final remoteOrderIds = <String>[];
+          final changedIds = <String>[];
+          final nextUpdatedMap = <String, String>{};
+
+          for (final row in metaRows) {
+            final id = row['id']?.toString() ?? '';
+            if (id.isEmpty) continue;
+            final upd = row['updated_at']?.toString() ?? '';
+            remoteOrderIds.add(id);
+            nextUpdatedMap[id] = upd;
+            if (_notebooksUpdatedAtById[id] != upd) {
+              changedIds.add(id);
+            }
+          }
+
+          if (changedIds.isEmpty) {
+            final existingById = {for (final n in _inMemoryNotebooks) n.id: n};
+            final reordered = [
+              for (final id in remoteOrderIds)
+                if (existingById.containsKey(id)) existingById[id]!,
+            ];
+            _inMemoryNotebooks
+              ..clear()
+              ..addAll(reordered);
+            _notebooksUpdatedAtById
+              ..clear()
+              ..addAll(nextUpdatedMap);
+            _notebooksCacheAt = DateTime.now();
+            return List<StudyNotebook>.from(_inMemoryNotebooks);
+          }
+
+          final changedRes = await client
+              .from('noesis_study_notebooks')
+              .select()
+              .eq('user_id', uid)
+              .inFilter('id', changedIds);
+          final changedNotebooks = {
+            for (final row in (changedRes as List))
+              (row['id']?.toString() ?? ''): StudyNotebook.fromMap(Map<String, dynamic>.from(row)),
+          };
+          final existingById = {for (final n in _inMemoryNotebooks) n.id: n};
+          final merged = <StudyNotebook>[
+            for (final id in remoteOrderIds)
+              if (changedNotebooks.containsKey(id))
+                changedNotebooks[id]!
+              else if (existingById.containsKey(id))
+                existingById[id]!,
+          ];
+          _inMemoryNotebooks
+            ..clear()
+            ..addAll(merged);
+          _notebooksUpdatedAtById
+            ..clear()
+            ..addAll(nextUpdatedMap);
+          _notebooksCacheUid = uid;
+          _notebooksCacheAt = DateTime.now();
+          return List<StudyNotebook>.from(_inMemoryNotebooks);
+        }
+
         final res = await client
             .from('noesis_study_notebooks')
             .select()
             .eq('user_id', uid)
             .order('created_at', ascending: false);
-        final notebooks = (res as List)
-            .map((row) => StudyNotebook.fromMap(Map<String, dynamic>.from(row)))
-            .toList();
+        final rows = (res as List).map((row) => Map<String, dynamic>.from(row)).toList();
+        final notebooks = rows.map(StudyNotebook.fromMap).toList();
         _inMemoryNotebooks
           ..clear()
           ..addAll(notebooks);
+        _notebooksUpdatedAtById
+          ..clear()
+          ..addEntries(rows.map((r) => MapEntry(r['id']?.toString() ?? '', r['updated_at']?.toString() ?? '')));
         _notebooksCacheUid = uid;
         _notebooksCacheAt = DateTime.now();
         return notebooks;

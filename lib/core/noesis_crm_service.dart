@@ -186,9 +186,7 @@ class NoesisCrmService {
   final ValueNotifier<List<NoesisCrmNotice>> noticesNotifier =
       ValueNotifier<List<NoesisCrmNotice>>(const []);
 
-  Timer? _heartbeatTimer;
-  RealtimeChannel? _configChannel;
-  RealtimeChannel? _noticesChannel;
+  Timer? _fallbackSyncTimer;
   RealtimeChannel? _ledgerChannel;
   String? _sessionId;
   String _currentPath = '/dashboard';
@@ -261,7 +259,7 @@ class NoesisCrmService {
       'os': os,
       'browser': kIsWeb ? 'Web (Flutter)' : 'App Nativo ($os)',
       'device': isMobile ? 'Mobile' : 'Desktop',
-      'app_version': '1.0.10+11',
+      'app_version': '1.0.11+12',
     };
   }
 
@@ -293,26 +291,18 @@ class NoesisCrmService {
     if (!_started || epoch != _startEpoch) return;
     unawaited(fetchNotices());
 
-    _subscribeConfigRealtime();
-    _subscribeNoticesRealtime();
+    // Mantém apenas o Realtime filtrado por user_id no ledger; config e avisos são lidos na abertura
+    // e em fallback raro (30 min) para economizar conexões WebSocket e Log Ingestion.
     _subscribeLedgerRealtime();
     unawaited(sendPresencePing());
     unawaited(touchUserAppIfAuthenticated());
 
-    _heartbeatTimer?.cancel();
-    var heartbeatTick = 0;
-    // Intervalo de 15 minutos para economizar cota de Log Ingestion e Egress no Supabase.
-    _heartbeatTimer = Timer.periodic(const Duration(minutes: 15), (_) {
-      heartbeatTick++;
-      unawaited(sendPresencePing());
-      // Realtime já atualiza config, avisos e ledger em tempo real;
-      // fallback completo apenas a cada 30 minutos (2 ticks de 15min).
-      if (heartbeatTick % 2 == 0) {
-        unawaited(fetchRemoteConfig());
-        if (SupabaseService.currentUser != null) {
-          unawaited(fetchNotices());
-          unawaited(ShopService.instance.syncFromCloud());
-        }
+    _fallbackSyncTimer?.cancel();
+    _fallbackSyncTimer = Timer.periodic(const Duration(minutes: 30), (_) {
+      unawaited(fetchRemoteConfig());
+      if (SupabaseService.currentUser != null) {
+        unawaited(fetchNotices());
+        unawaited(ShopService.instance.syncFromCloud());
       }
     });
   }
@@ -320,20 +310,8 @@ class NoesisCrmService {
   void stop() {
     _startEpoch++;
     _started = false;
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = null;
-    if (_configChannel != null && _hasSupabaseClient) {
-      try {
-        Supabase.instance.client.removeChannel(_configChannel!);
-      } catch (_) {}
-      _configChannel = null;
-    }
-    if (_noticesChannel != null && _hasSupabaseClient) {
-      try {
-        Supabase.instance.client.removeChannel(_noticesChannel!);
-      } catch (_) {}
-      _noticesChannel = null;
-    }
+    _fallbackSyncTimer?.cancel();
+    _fallbackSyncTimer = null;
     if (_ledgerChannel != null && _hasSupabaseClient) {
       try {
         Supabase.instance.client.removeChannel(_ledgerChannel!);
@@ -360,18 +338,12 @@ class NoesisCrmService {
 
   void _resubscribeRealtimeChannels() {
     if (!_hasSupabaseClient) return;
-    for (final ch in [_configChannel, _noticesChannel, _ledgerChannel]) {
-      if (ch != null) {
-        try {
-          Supabase.instance.client.removeChannel(ch);
-        } catch (_) {}
-      }
+    if (_ledgerChannel != null) {
+      try {
+        Supabase.instance.client.removeChannel(_ledgerChannel!);
+      } catch (_) {}
     }
-    _configChannel = null;
-    _noticesChannel = null;
     _ledgerChannel = null;
-    _subscribeConfigRealtime();
-    _subscribeNoticesRealtime();
     _subscribeLedgerRealtime();
   }
 
@@ -423,25 +395,6 @@ class NoesisCrmService {
     }
   }
 
-  void _subscribeNoticesRealtime() {
-    if (!_hasSupabaseClient) return;
-    try {
-      _noticesChannel = Supabase.instance.client
-          .channel('noesis-crm-notices-live')
-          .onPostgresChanges(
-            event: PostgresChangeEvent.all,
-            schema: 'public',
-            table: 'noesis_crm_notices',
-            callback: (_) {
-              unawaited(fetchNotices());
-            },
-          )
-          .subscribe();
-    } catch (e) {
-      debugPrint('NoesisCrmService: erro ao assinar Realtime de avisos: $e');
-    }
-  }
-
   Future<void> fetchRemoteConfig() async {
     if (!_hasSupabaseClient) return;
     try {
@@ -462,29 +415,6 @@ class NoesisCrmService {
     final cfg = NoesisRemotePlatformConfig.fromRow(row);
     configNotifier.value = cfg;
     InsightsEconomyConfig.applyRemoteOverrides(cfg.economyConfig);
-  }
-
-  void _subscribeConfigRealtime() {
-    if (!_hasSupabaseClient) return;
-    try {
-      _configChannel = Supabase.instance.client
-          .channel('noesis-platform-config-live')
-          .onPostgresChanges(
-            event: PostgresChangeEvent.all,
-            schema: 'public',
-            table: 'noesis_platform_config',
-            callback: (payload) {
-              if (payload.newRecord.isNotEmpty) {
-                _applyConfigRow(Map<String, dynamic>.from(payload.newRecord));
-              } else {
-                unawaited(fetchRemoteConfig());
-              }
-            },
-          )
-          .subscribe();
-    } catch (e) {
-      debugPrint('NoesisCrmService: erro ao assinar Realtime de config: $e');
-    }
   }
 
   Future<void> sendPresencePing() async {
