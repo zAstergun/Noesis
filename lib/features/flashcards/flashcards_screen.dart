@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/audio_service.dart';
 import '../../core/constants.dart';
+import '../../core/flashcard_transfer_service.dart';
 import '../../core/gemini_service.dart';
 import '../../core/localization/noesis_l10n.dart';
 import '../../core/shop_service.dart';
@@ -140,6 +141,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
       StudyGroupsService.instance.groupsNotifier.addListener(_onGroupListChanged);
     } else {
       FlashcardsScreen.externalDeckStarter.addListener(_onExternalDeckStarted);
+      FlashcardTransferService.subscribeIncomingShares(_onIncomingShare);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (FlashcardsScreen.externalDeckStarter.value != null) {
           _onExternalDeckStarted();
@@ -158,6 +160,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
       StudyGroupsService.instance.groupsNotifier.removeListener(_onGroupListChanged);
     } else {
       FlashcardsScreen.externalDeckStarter.removeListener(_onExternalDeckStarted);
+      FlashcardTransferService.unsubscribeIncomingShares();
     }
     _searchController.dispose();
     _isCardFlippedNotifier.dispose();
@@ -566,6 +569,478 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
         );
       }
     }
+  }
+
+  void _onIncomingShare(IncomingFlashcardShare share) {
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        bool isImporting = false;
+        return StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
+            return AlertDialog(
+              backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
+              title: Row(
+                children: [
+                  Icon(Icons.share_rounded, color: AsterTheme.primary(context), size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      dialogCtx.tr('Compartilhamento Recebido'),
+                      style: GoogleFonts.manrope(fontWeight: FontWeight.w800, fontSize: 16),
+                    ),
+                  ),
+                ],
+              ),
+              content: Text(
+                dialogCtx.tr(
+                  'Você recebeu "{title}" ({decks} baralho(s), {cards} cartões) de outro aparelho.\n\nDeseja importar para este dispositivo agora?',
+                  {
+                    'title': share.previewTitle,
+                    'decks': share.deckCount,
+                    'cards': share.totalCards,
+                  },
+                ),
+                style: GoogleFonts.manrope(fontSize: 13),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isImporting ? null : () => Navigator.pop(dialogCtx),
+                  child: Text(dialogCtx.tr('Agora não')),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AsterTheme.primary(context),
+                    foregroundColor: AsterTheme.onPrimary(context),
+                  ),
+                  icon: isImporting
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.download_done_rounded, size: 16),
+                  label: Text(
+                    isImporting ? dialogCtx.tr('Importando...') : dialogCtx.tr('Importar Agora'),
+                  ),
+                  onPressed: isImporting
+                      ? null
+                      : () async {
+                          setDialogState(() => isImporting = true);
+                          try {
+                            final imported = await FlashcardTransferService.receiveByCode(share.code);
+                            if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                            if (!mounted) return;
+                            await _loadDecks();
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  NoesisL10n.tr(
+                                    '{count} baralho(s) recebido(s) e salvo(s) localmente! 🎉',
+                                    {'count': imported.length},
+                                  ),
+                                ),
+                              ),
+                            );
+                          } catch (e) {
+                            if (dialogCtx.mounted) setDialogState(() => isImporting = false);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(NoesisL10n.tr('Erro ao receber: {error}', {'error': e}))),
+                            );
+                          }
+                        },
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _openShareDecksPickerDialog() {
+    if (_decks.isEmpty) return;
+    final selectedIds = <String>{};
+    bool deleteAfterDownload = true;
+    bool isSharing = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) {
+          final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
+          final allSelected = selectedIds.length == _decks.length;
+          return AlertDialog(
+            backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
+            title: Row(
+              children: [
+                Icon(Icons.share_rounded, color: AsterTheme.primary(context), size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    dialogCtx.tr('Compartilhar Flashcards'),
+                    style: GoogleFonts.manrope(fontWeight: FontWeight.w800, fontSize: 17),
+                  ),
+                ),
+                TextButton(
+                  onPressed: isSharing
+                      ? null
+                      : () {
+                          setDialogState(() {
+                            if (allSelected) {
+                              selectedIds.clear();
+                            } else {
+                              selectedIds.addAll(_decks.map((d) => d.id));
+                            }
+                          });
+                        },
+                  child: Text(
+                    allSelected ? dialogCtx.tr('Limpar') : dialogCtx.tr('Selecionar todos'),
+                    style: GoogleFonts.manrope(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 460,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    dialogCtx.tr('Selecione um ou vários baralhos para enviar para outro aparelho ou usuário via código temporário:'),
+                    style: GoogleFonts.manrope(
+                      fontSize: 12.5,
+                      color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: _decks.length,
+                      itemBuilder: (_, idx) {
+                        final deck = _decks[idx];
+                        final checked = selectedIds.contains(deck.id);
+                        return CheckboxListTile(
+                          value: checked,
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                          activeColor: AsterTheme.primary(context),
+                          title: Text(
+                            deck.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.manrope(fontWeight: FontWeight.w700, fontSize: 13),
+                          ),
+                          subtitle: Text(
+                            dialogCtx.tr('{subject} · {count} cartões', {
+                              'subject': deck.subject,
+                              'count': deck.cards.length,
+                            }),
+                            style: GoogleFonts.manrope(fontSize: 11.5),
+                          ),
+                          onChanged: isSharing
+                              ? null
+                              : (val) {
+                                  setDialogState(() {
+                                    if (val == true) {
+                                      selectedIds.add(deck.id);
+                                    } else {
+                                      selectedIds.remove(deck.id);
+                                    }
+                                  });
+                                },
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile.adaptive(
+                    value: deleteAfterDownload,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      dialogCtx.tr('Apagar após o 1º download'),
+                      style: GoogleFonts.manrope(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      dialogCtx.tr('Economiza espaço removendo da nuvem assim que for recebido'),
+                      style: GoogleFonts.manrope(fontSize: 11),
+                    ),
+                    onChanged: isSharing ? null : (v) => setDialogState(() => deleteAfterDownload = v),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSharing ? null : () => Navigator.pop(dialogCtx),
+                child: Text(dialogCtx.tr('Cancelar')),
+              ),
+              SoftClayPillButton(
+                text: isSharing
+                    ? dialogCtx.tr('Gerando código...')
+                    : dialogCtx.tr('Compartilhar ({count})', {'count': selectedIds.length}),
+                icon: isSharing ? Icons.hourglass_top_rounded : Icons.share_rounded,
+                onPressed: (isSharing || selectedIds.isEmpty)
+                    ? null
+                    : () async {
+                        final chosen = _decks.where((d) => selectedIds.contains(d.id)).toList();
+                        setDialogState(() => isSharing = true);
+                        try {
+                          final result = await FlashcardTransferService.shareDecks(
+                            chosen,
+                            deleteAfterDownload: deleteAfterDownload,
+                          );
+                          if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                          if (mounted) _openShareCodeResultDialog(result);
+                        } catch (e) {
+                          if (dialogCtx.mounted) setDialogState(() => isSharing = false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(NoesisL10n.tr('Erro ao compartilhar: {error}', {'error': e}))),
+                            );
+                          }
+                        }
+                      },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _executeShareDecks(List<FlashcardDeck> decks) async {
+    if (decks.isEmpty) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(color: AsterTheme.primary(context)),
+            const SizedBox(width: 16),
+            Expanded(child: Text(ctx.tr('Preparando compartilhamento...'))),
+          ],
+        ),
+      ),
+    );
+    try {
+      final result = await FlashcardTransferService.shareDecks(decks);
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (mounted) _openShareCodeResultDialog(result);
+    } catch (e) {
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(NoesisL10n.tr('Erro ao compartilhar: {error}', {'error': e}))),
+        );
+      }
+    }
+  }
+
+  void _openShareCodeResultDialog(FlashcardShareResult result) {
+    final sizeKb = (result.compressedBytes / 1024).toStringAsFixed(1);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return AlertDialog(
+          backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
+          title: Row(
+            children: [
+              const Icon(Icons.check_circle_rounded, color: AsterConstants.menta, size: 24),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  ctx.tr('Pronto para Compartilhar!'),
+                  style: GoogleFonts.manrope(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                ctx.tr(
+                  '{decks} baralho(s) · {cards} cartões ({size} KB compactado)',
+                  {
+                    'decks': result.deckCount,
+                    'cards': result.totalCards,
+                    'size': sizeKb,
+                  },
+                ),
+                style: GoogleFonts.manrope(
+                  fontSize: 12.5,
+                  color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                decoration: BoxDecoration(
+                  color: isDark ? AsterConstants.surfaceAltDark : AsterConstants.surfaceAlt,
+                  borderRadius: BorderRadius.circular(AsterConstants.radiusMedium),
+                  border: Border.all(color: AsterTheme.primary(context).withValues(alpha: 0.45)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SelectableText(
+                      result.code,
+                      style: GoogleFonts.manrope(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 6,
+                        color: AsterTheme.primary(context),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    IconButton(
+                      tooltip: ctx.tr('Copiar código'),
+                      icon: Icon(Icons.copy_rounded, color: AsterTheme.primary(context)),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: result.code));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(NoesisL10n.tr('Código {code} copiado!', {'code': result.code}))),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                result.deleteAfterDownload
+                    ? ctx.tr('Digite este código no outro aparelho (ou envie para outro usuário). Expira em 15 minutos e é apagado após o recebimento.')
+                    : ctx.tr('Digite este código no outro aparelho (ou envie para outro usuário). Expira em 15 minutos.'),
+                textAlign: TextAlign.center,
+                style: GoogleFonts.manrope(
+                  fontSize: 12,
+                  color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            SoftClayPillButton(
+              text: ctx.tr('Fechar'),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _openReceiveSharedDecksDialog() {
+    final codeCtrl = TextEditingController();
+    bool isReceiving = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) {
+          final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
+          return AlertDialog(
+            backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
+            title: Row(
+              children: [
+                Icon(Icons.move_to_inbox_rounded, color: AsterTheme.primary(context), size: 22),
+                const SizedBox(width: 10),
+                Text(
+                  dialogCtx.tr('Receber Compartilhamento'),
+                  style: GoogleFonts.manrope(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 380,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    dialogCtx.tr('Digite o código de 6 caracteres gerado no outro aparelho ou enviado por outro usuário:'),
+                    style: GoogleFonts.manrope(
+                      fontSize: 12.5,
+                      color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: codeCtrl,
+                    enabled: !isReceiving,
+                    textCapitalization: TextCapitalization.characters,
+                    maxLength: 8,
+                    style: GoogleFonts.manrope(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 4),
+                    decoration: const InputDecoration(
+                      hintText: 'K7M9P2',
+                      counterText: '',
+                      prefixIcon: Icon(Icons.key_rounded),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isReceiving ? null : () => Navigator.pop(dialogCtx),
+                child: Text(dialogCtx.tr('Cancelar')),
+              ),
+              SoftClayPillButton(
+                text: isReceiving ? dialogCtx.tr('Recebendo...') : dialogCtx.tr('Receber Baralho(s)'),
+                icon: isReceiving ? Icons.hourglass_top_rounded : Icons.download_done_rounded,
+                onPressed: isReceiving
+                    ? null
+                    : () async {
+                        final raw = codeCtrl.text.trim();
+                        if (raw.length < 4) return;
+                        setDialogState(() => isReceiving = true);
+                        try {
+                          final imported = await FlashcardTransferService.receiveByCode(raw);
+                          if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                          if (!mounted) return;
+                          await _loadDecks();
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                NoesisL10n.tr(
+                                  '{count} baralho(s) recebido(s) com sucesso! 🎉',
+                                  {'count': imported.length},
+                                ),
+                              ),
+                            ),
+                          );
+                        } catch (e) {
+                          if (dialogCtx.mounted) setDialogState(() => isReceiving = false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(NoesisL10n.tr('Erro ao receber: {error}', {'error': e}))),
+                            );
+                          }
+                        }
+                      },
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   // ----------------------------------------------------
@@ -4381,6 +4856,29 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                       ),
                                       onPressed: _pickAndImportFile,
                                     ),
+                                    if (widget.groupScope == null) ...[
+                                      OutlinedButton.icon(
+                                        icon: const Icon(Icons.move_to_inbox_rounded, size: 18),
+                                        label: Text(context.tr('Receber')),
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                                          side: BorderSide(color: isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusPill)),
+                                        ),
+                                        onPressed: _openReceiveSharedDecksDialog,
+                                      ),
+                                      if (_decks.isNotEmpty)
+                                        OutlinedButton.icon(
+                                          icon: const Icon(Icons.share_rounded, size: 18),
+                                          label: Text(context.tr('Compartilhar')),
+                                          style: OutlinedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                                            side: BorderSide(color: isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset),
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusPill)),
+                                          ),
+                                          onPressed: _openShareDecksPickerDialog,
+                                        ),
+                                    ],
                                     if (_decks.isNotEmpty && widget.groupScope == null)
                                       OutlinedButton.icon(
                                         icon: const Icon(Icons.download_rounded, size: 18),
@@ -5352,6 +5850,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                 if (val == 'edit') _openEditDeckDialog(deck);
                 if (val == 'add') _openAddCardDialog(deck);
                 if (val == 'split') _openSplitExistingDeckDialog(deck);
+                if (val == 'share') _executeShareDecks([deck]);
                 if (val == 'export') _exportDeck(deck);
                 if (val == 'delete') _confirmDeleteDeck(deck);
               },
@@ -5406,6 +5905,17 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                         Icon(Icons.splitscreen_rounded, size: 18, color: AsterTheme.primary(context)),
                         const SizedBox(width: 8),
                         Text(ctx.tr('Dividir em Baralhos Menores ✨')),
+                      ],
+                    ),
+                  ),
+                if (widget.groupScope == null)
+                  PopupMenuItem(
+                    value: 'share',
+                    child: Row(
+                      children: [
+                        Icon(Icons.share_rounded, size: 18, color: AsterTheme.primary(context)),
+                        const SizedBox(width: 8),
+                        Text(ctx.tr('Compartilhar')),
                       ],
                     ),
                   ),
