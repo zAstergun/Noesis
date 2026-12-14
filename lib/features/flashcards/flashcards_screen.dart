@@ -105,6 +105,9 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
   _DeckStatusFilter _statusFilter = _DeckStatusFilter.all;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
+  bool _isShareSelectionMode = false;
+  final Set<String> _selectedDeckIdsForShare = {};
+  bool _shareDeleteAfterDownload = true;
 
   // Active study session state
   FlashcardDeck? _activeStudyDeck;
@@ -663,163 +666,10 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
     );
   }
 
-  void _openShareDecksPickerDialog() {
-    if (_decks.isEmpty) return;
-    final selectedIds = <String>{};
-    bool deleteAfterDownload = true;
-    bool isSharing = false;
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (dialogCtx, setDialogState) {
-          final isDark = Theme.of(dialogCtx).brightness == Brightness.dark;
-          final allSelected = selectedIds.length == _decks.length;
-          return AlertDialog(
-            backgroundColor: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusLarge)),
-            title: Row(
-              children: [
-                Icon(Icons.share_rounded, color: AsterTheme.primary(context), size: 22),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    dialogCtx.tr('Compartilhar Flashcards'),
-                    style: GoogleFonts.manrope(fontWeight: FontWeight.w800, fontSize: 17),
-                  ),
-                ),
-                TextButton(
-                  onPressed: isSharing
-                      ? null
-                      : () {
-                          setDialogState(() {
-                            if (allSelected) {
-                              selectedIds.clear();
-                            } else {
-                              selectedIds.addAll(_decks.map((d) => d.id));
-                            }
-                          });
-                        },
-                  child: Text(
-                    allSelected ? dialogCtx.tr('Limpar') : dialogCtx.tr('Selecionar todos'),
-                    style: GoogleFonts.manrope(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: 460,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    dialogCtx.tr('Selecione um ou vários baralhos para enviar para outro aparelho ou usuário via código temporário:'),
-                    style: GoogleFonts.manrope(
-                      fontSize: 12.5,
-                      color: isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 280),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: _decks.length,
-                      itemBuilder: (_, idx) {
-                        final deck = _decks[idx];
-                        final checked = selectedIds.contains(deck.id);
-                        return CheckboxListTile(
-                          value: checked,
-                          dense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                          activeColor: AsterTheme.primary(context),
-                          title: Text(
-                            deck.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.manrope(fontWeight: FontWeight.w700, fontSize: 13),
-                          ),
-                          subtitle: Text(
-                            dialogCtx.tr('{subject} · {count} cartões', {
-                              'subject': deck.subject,
-                              'count': deck.cards.length,
-                            }),
-                            style: GoogleFonts.manrope(fontSize: 11.5),
-                          ),
-                          onChanged: isSharing
-                              ? null
-                              : (val) {
-                                  setDialogState(() {
-                                    if (val == true) {
-                                      selectedIds.add(deck.id);
-                                    } else {
-                                      selectedIds.remove(deck.id);
-                                    }
-                                  });
-                                },
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile.adaptive(
-                    value: deleteAfterDownload,
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      dialogCtx.tr('Apagar após o 1º download'),
-                      style: GoogleFonts.manrope(fontSize: 12.5, fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      dialogCtx.tr('Economiza espaço removendo da nuvem assim que for recebido'),
-                      style: GoogleFonts.manrope(fontSize: 11),
-                    ),
-                    onChanged: isSharing ? null : (v) => setDialogState(() => deleteAfterDownload = v),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: isSharing ? null : () => Navigator.pop(dialogCtx),
-                child: Text(dialogCtx.tr('Cancelar')),
-              ),
-              SoftClayPillButton(
-                text: isSharing
-                    ? dialogCtx.tr('Gerando código...')
-                    : dialogCtx.tr('Compartilhar ({count})', {'count': selectedIds.length}),
-                icon: isSharing ? Icons.hourglass_top_rounded : Icons.share_rounded,
-                onPressed: (isSharing || selectedIds.isEmpty)
-                    ? null
-                    : () async {
-                        final chosen = _decks.where((d) => selectedIds.contains(d.id)).toList();
-                        setDialogState(() => isSharing = true);
-                        try {
-                          final result = await FlashcardTransferService.shareDecks(
-                            chosen,
-                            deleteAfterDownload: deleteAfterDownload,
-                          );
-                          if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-                          if (mounted) _openShareCodeResultDialog(result);
-                        } catch (e) {
-                          if (dialogCtx.mounted) setDialogState(() => isSharing = false);
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(NoesisL10n.tr('Erro ao compartilhar: {error}', {'error': e}))),
-                            );
-                          }
-                        }
-                      },
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _executeShareDecks(List<FlashcardDeck> decks) async {
+  Future<void> _executeShareDecks(
+    List<FlashcardDeck> decks, {
+    bool deleteAfterDownload = true,
+  }) async {
     if (decks.isEmpty) return;
     showDialog<void>(
       context: context,
@@ -835,7 +685,10 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
       ),
     );
     try {
-      final result = await FlashcardTransferService.shareDecks(decks);
+      final result = await FlashcardTransferService.shareDecks(
+        decks,
+        deleteAfterDownload: deleteAfterDownload,
+      );
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
       if (mounted) _openShareCodeResultDialog(result);
     } catch (e) {
@@ -4869,14 +4722,32 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                       ),
                                       if (_decks.isNotEmpty)
                                         OutlinedButton.icon(
-                                          icon: const Icon(Icons.share_rounded, size: 18),
-                                          label: Text(context.tr('Compartilhar')),
+                                          icon: Icon(
+                                            _isShareSelectionMode ? Icons.close_rounded : Icons.checklist_rounded,
+                                            size: 18,
+                                          ),
+                                          label: Text(
+                                            _isShareSelectionMode
+                                                ? context.tr('Cancelar Seleção')
+                                                : context.tr('Selecionar'),
+                                          ),
                                           style: OutlinedButton.styleFrom(
                                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                                            side: BorderSide(color: isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset),
+                                            side: BorderSide(
+                                              color: _isShareSelectionMode
+                                                  ? AsterTheme.primary(context)
+                                                  : (isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset),
+                                            ),
                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusPill)),
                                           ),
-                                          onPressed: _openShareDecksPickerDialog,
+                                          onPressed: () {
+                                            setState(() {
+                                              _isShareSelectionMode = !_isShareSelectionMode;
+                                              if (!_isShareSelectionMode) {
+                                                _selectedDeckIdsForShare.clear();
+                                              }
+                                            });
+                                          },
                                         ),
                                     ],
                                     if (_decks.isNotEmpty && widget.groupScope == null)
@@ -4910,6 +4781,7 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                 )
                               : const SizedBox.shrink();
 
+                          final isHeaderStacked = constraints.maxWidth < 1260;
                           return Padding(
                             padding: EdgeInsets.fromLTRB(
                               isCompactPage ? 16 : 28,
@@ -4920,8 +4792,15 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (isCompactPage) ...[
-                                  titleBlock,
+                                if (isHeaderStacked) ...[
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      if (!isCompactPage && widget.groupScope == null)
+                                        const NoesisCollapsedMenuSpacer(width: 82),
+                                      Expanded(child: titleBlock),
+                                    ],
+                                  ),
                                   if (widget.groupScope == null || widget.groupScope!.canEdit) ...[
                                     const SizedBox(height: 14),
                                     actionButtons,
@@ -4936,6 +4815,102 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                                       actionButtons,
                                     ],
                                   ),
+                                if (_isShareSelectionMode && widget.groupScope == null) ...[
+                                  const SizedBox(height: 14),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                    decoration: BoxDecoration(
+                                      color: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
+                                      borderRadius: BorderRadius.circular(AsterConstants.radiusLarge),
+                                      border: Border.all(
+                                        color: AsterTheme.primary(context).withValues(alpha: 0.4),
+                                      ),
+                                      boxShadow: AsterConstants.claySubtleShadow,
+                                    ),
+                                    child: Wrap(
+                                      spacing: 12,
+                                      runSpacing: 10,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      alignment: WrapAlignment.spaceBetween,
+                                      children: [
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.checklist_rounded, size: 18, color: AsterTheme.primary(context)),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              context.tr('{count} baralho(s) selecionado(s)', {
+                                                'count': _selectedDeckIdsForShare.length,
+                                              }),
+                                              style: GoogleFonts.manrope(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w800,
+                                                color: isDark ? AsterConstants.textLight : AsterConstants.textDark,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          children: [
+                                            TextButton(
+                                              onPressed: () {
+                                                setState(() {
+                                                  if (_selectedDeckIdsForShare.length == _decks.length) {
+                                                    _selectedDeckIdsForShare.clear();
+                                                  } else {
+                                                    _selectedDeckIdsForShare.addAll(_decks.map((d) => d.id));
+                                                  }
+                                                });
+                                              },
+                                              child: Text(
+                                                _selectedDeckIdsForShare.length == _decks.length
+                                                    ? context.tr('Desmarcar todos')
+                                                    : context.tr('Selecionar todos'),
+                                                style: GoogleFonts.manrope(fontWeight: FontWeight.w700, fontSize: 12.5),
+                                              ),
+                                            ),
+                                            FilterChip(
+                                              selected: _shareDeleteAfterDownload,
+                                              label: Text(
+                                                context.tr('Auto-apagar após 1º download'),
+                                                style: GoogleFonts.manrope(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                              ),
+                                              onSelected: (v) => setState(() => _shareDeleteAfterDownload = v),
+                                            ),
+                                            SoftClayPillButton(
+                                              text: context.tr('Compartilhar ({count})', {
+                                                'count': _selectedDeckIdsForShare.length,
+                                              }),
+                                              icon: Icons.share_rounded,
+                                              color: _selectedDeckIdsForShare.isEmpty
+                                                  ? (isDark ? AsterConstants.surfaceInsetDark : AsterConstants.surfaceInset)
+                                                  : null,
+                                              textColor: _selectedDeckIdsForShare.isEmpty
+                                                  ? (isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted)
+                                                  : null,
+                                              onPressed: _selectedDeckIdsForShare.isEmpty
+                                                  ? null
+                                                  : () {
+                                                      final chosen = _decks
+                                                          .where((d) => _selectedDeckIdsForShare.contains(d.id))
+                                                          .toList();
+                                                      final autoDelete = _shareDeleteAfterDownload;
+                                                      setState(() {
+                                                        _isShareSelectionMode = false;
+                                                        _selectedDeckIdsForShare.clear();
+                                                      });
+                                                      _executeShareDecks(chosen, deleteAfterDownload: autoDelete);
+                                                    },
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                                 const SizedBox(height: 20),
 
                                 // Barra de Métricas Rápidas
@@ -5813,26 +5788,54 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
     final progress = deck.progressPercentage;
     final pendingCount = deck.pendingReviewCount();
     final isCompleted = deck.isCompleted();
+    final isSelectedForShare = _isShareSelectionMode && _selectedDeckIdsForShare.contains(deck.id);
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-      decoration: BoxDecoration(
-        color: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
-        borderRadius: BorderRadius.circular(AsterConstants.radiusLarge),
-        border: Border.all(
-          color: isCompleted
-              ? AsterConstants.menta.withValues(alpha: 0.45)
-              : (isDark ? AsterConstants.surfaceInsetDark : Colors.white.withValues(alpha: 0.8)),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _isShareSelectionMode
+          ? () {
+              setState(() {
+                if (isSelectedForShare) {
+                  _selectedDeckIdsForShare.remove(deck.id);
+                } else {
+                  _selectedDeckIdsForShare.add(deck.id);
+                }
+              });
+            }
+          : null,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        decoration: BoxDecoration(
+          color: isDark ? AsterConstants.surfaceCardDark : AsterConstants.surfaceCard,
+          borderRadius: BorderRadius.circular(AsterConstants.radiusLarge),
+          border: Border.all(
+            width: isSelectedForShare ? 2 : 1,
+            color: isSelectedForShare
+                ? AsterTheme.primary(context)
+                : (isCompleted
+                    ? AsterConstants.menta.withValues(alpha: 0.45)
+                    : (isDark ? AsterConstants.surfaceInsetDark : Colors.white.withValues(alpha: 0.8))),
+          ),
+          boxShadow: AsterConstants.clayShadow,
         ),
-        boxShadow: AsterConstants.clayShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Top Options Row (3 pontinhos acima da linha da disciplina/revisão)
-          Align(
-            alignment: Alignment.centerRight,
-            child: PopupMenuButton<String>(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Top Options Row (checkbox no modo seleção ou 3 pontinhos)
+            Align(
+              alignment: Alignment.centerRight,
+              child: _isShareSelectionMode
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                      child: Icon(
+                        isSelectedForShare ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                        size: 22,
+                        color: isSelectedForShare
+                            ? AsterTheme.primary(context)
+                            : (isDark ? AsterConstants.textMutedDark : AsterConstants.textMuted),
+                      ),
+                    )
+                  : PopupMenuButton<String>(
               padding: EdgeInsets.zero,
               tooltip: context.tr('Opções'),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusMedium)),
@@ -6106,12 +6109,13 @@ class FlashcardsScreenState extends State<FlashcardsScreen> with SingleTickerPro
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AsterConstants.radiusPill)),
               ),
-              onPressed: deck.cards.isEmpty
+              onPressed: (deck.cards.isEmpty || _isShareSelectionMode)
                   ? null
                   : () => _startStudySession(deck, reviewAll: isCompleted),
             ),
           ),
         ],
+      ),
       ),
     );
   }
